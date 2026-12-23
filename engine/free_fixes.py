@@ -86,6 +86,8 @@ class Finder:
 
     def try_change(self, c):
         api, t = self.pob.api, self.pob.table
+        if c.kind == "bundle":
+            return self.together(c.args[0])
         if c.kind in KINDS:
             return KINDS[c.kind][0](self, *c.args)
         if c.kind == "item":  # (slot, item text)
@@ -141,10 +143,8 @@ class Finder:
     def judge(self, proposals):
         """Fill in each proposal's combined effect on the current build; drop illegal or useless ones. Best first."""
         kept = []
-        single = [p for p in proposals if len(p.changes) == 1]
-        results = dict(zip(map(id, single), self.try_all([p.changes[0] for p in single])))
-        for p in proposals:
-            new = results.get(id(p)) or self.together(p.changes)
+        whole = [p.changes[0] if len(p.changes) == 1 else Change("bundle", "", (tuple(p.changes),)) for p in proposals]
+        for p, new in zip(proposals, self.try_all(whole)):
             if new is None or breaks_build(new, self.base):
                 continue
             p.score, p.before, p.after = score(new, self.base, self.goal), summary(self.base), summary(new)
@@ -304,7 +304,8 @@ def _work(steps, changes):
     for c in steps[len(_worker.steps):]:
         _worker.apply_change(c)
     slim = lambda d: {k: v for k, v in d.items() if NEEDED.search(k)}
-    return [tuple(slim(d) for d in _worker.try_change(c)[:2]) for c in changes]
+    results = [_worker.try_change(c) for c in changes]
+    return [r and tuple(slim(d) for d in r[:2]) for r in results]
 
 
 @dataclass
