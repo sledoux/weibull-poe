@@ -45,6 +45,8 @@ def places(proposal):
                 out.add(("gem", edit[1]) if edit[0] == "supports" else tuple(map(str, edit[:2])))
         elif c.kind == "support":
             out.add(("gem", c.args[0], c.args[1]))
+        elif c.kind == "tree":  # its points are re-checked against the real tree, its jewels fill sockets
+            out |= {("slot", f"Jewel {socket}") for socket, _ in c.args[2]}
         elif c.kind != "passive":  # passives are re-checked against the real tree instead
             out.add((c.kind, *map(str, c.args[:2])))
     return out
