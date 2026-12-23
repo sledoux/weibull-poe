@@ -2,3 +2,4 @@
 builds/
 __pycache__/
 .claude/
+cache/
