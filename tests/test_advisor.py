@@ -5,6 +5,7 @@ sys.path.insert(0, str(ROOT))
 from engine.advisor import choose, clash, places
 from engine.changes import Change, Cost, Proposal
 from engine.free_fixes import Finder, workers
+from engine.pricing import fill_in
 
 XML = (ROOT / "builds" / "SaneSpirit.xml").read_bytes()
 
@@ -49,6 +50,23 @@ class AdvisorTest(unittest.TestCase):
     def test_unlikely_crafts_count_for_less(self):
         safe, gamble = offer("safe", self.other, 1), offer("gamble", self.good, 1, chance=0.05)
         self.assertEqual(self.titles(choose(self.f, [safe, gamble], [1])[0]), ["safe"])
+        self.assertEqual(choose(self.f, [gamble], [1])[0].steps, [])
+
+    def test_prices_come_from_the_shopping_list(self):
+        listed = {"greater rune": 3.0, "uncut skill gem (level 20)": 1000.0, "uncut support gem (level 3)": 5.0, "uul's hug": 9.0}
+        class Fake:
+            price = staticmethod(lambda n: listed.get(n.lower()))
+            unique_price = staticmethod(lambda n: 90.0 if n == "Kaom's Heart" else None)
+            basis = staticmethod(lambda: "test")
+        def cost(change, how, source="skills"):
+            p = Proposal(source, "", [change], Cost(likely=None), how); fill_in([p], Fake); return p.cost.likely
+        edit = Change("skills", "", ((("supports", 1, "x", ()),),))
+        self.assertEqual(cost(Change("rune", "", ("Helmet", 0, "Greater Rune")), []), 3)
+        self.assertIsNone(cost(Change("rune", "", ("Helmet", 0, "Unlisted Rune")), []))
+        self.assertEqual(cost(edit, ['Buy the Lineage Support "Uul\'s Hug" (rare drop)', "Get Rage III: engrave it from an Uncut Support Gem (tier 3 support) or buy it"]), 14)
+        self.assertEqual(cost(edit, ["Use an Uncut Skill Gem (Level 20) on Boar"]), 1000)
+        self.assertEqual(cost(Change("item", "", ("Body Armour", "")), ["Kaom's Heart"], "gear"), 90)
+        self.assertIsNone(cost(Change("item", "", ("Body Armour", "")), ["Body Armour: look for a rare Garb"], "gear"))
 
     def test_steps_add_up_and_build_is_unchanged(self):
         before = self.f.pob.equip()[0]["FightDPS"]

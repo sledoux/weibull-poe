@@ -2,7 +2,7 @@
 
 Adding up single modifiers only decides what to try. Everything reported is a whole item recalculated by PoB.
 """
-import base64, gzip, json, random, re
+import random, re
 from collections import Counter, defaultdict
 from dataclasses import replace
 
@@ -11,6 +11,7 @@ from ..changes import Change, Cost, Proposal
 from ..craft_data import Reader, show
 from ..crafting import FLOORS, SIDES, TIERS, Affix, Item, attempts, chance_within
 from ..market import market
+from ..trade_links import url as trade_url
 
 NAME = "crafting"
 USEFUL = 0.008     # smallest score worth paying for (about 0.8%)
@@ -512,7 +513,7 @@ class Crafter:
                         [self.link(w, rest, side)], self.lost(w, w.item.affixes, rest + [typical]), min(1.0, chance))
 
     def link(self, w, rest, side):
-        """Trade search for the player to open, in the format PoB 0.27 uses. Nothing here contacts the trade site."""
+        """Trade search for the player to open."""
         stats = [{"id": f"pseudo.pseudo_number_of_empty_{side.lower()}_mods", "value": {"min": 1}}]
         for m in rest:
             for hash_, line in m.hashes:
@@ -521,6 +522,4 @@ class Crafter:
         query = {"status": {"option": "online"}, "type": w.info["base"], "stats": [{"type": "and", "filters": stats}],
                  "filters": {"type_filters": {"filters": {"rarity": {"option": "rare"}, "ilvl": {"min": w.item.level}}},
                              "misc_filters": {"filters": {"corrupted": {"option": "false"}}}}}
-        packed = base64.urlsafe_b64encode(gzip.compress(json.dumps(query).encode(), mtime=0)).decode()
-        league = (self.market.league or "Standard").replace(" ", "%20")
-        return f"https://www.pathofexile.com/trade2/search/{league}/{packed}"
+        return trade_url(query, self.market.league or "Standard")

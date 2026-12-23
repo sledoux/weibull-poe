@@ -16,8 +16,8 @@ own calculation engine, run headless and read-only from your existing install.
 - [x] What-if calculations for one or several items at once
 - [x] Free fixes: passives, support gems, runes, item quality
 - [x] Whole-fight damage: every companion, Rage, ailment and Parry uptimes worked out from the build
-- [ ] Specialists that each propose upgrades: tree and jewels, gear and uniques, skills and supports, crafting
-- [ ] An advisor that compares them all and picks the best plan for a budget
+- [x] Specialists that each propose upgrades: tree and jewels, gear and uniques, skills and supports, crafting
+- [x] An advisor that compares them all and picks the best plan for a budget
 - [ ] Budget planner
 - [ ] Comparison against a build you choose
 
@@ -50,10 +50,10 @@ listed separately as "Your call".
 Damage is a long boss fight. `--parry-every 8` sets how often you parry and mark, in seconds, for builds that do.
 `--opener` judges the first parry window only: one parry, Rage and ailments starting from nothing, then burst.
 
-To compare everything within a budget (in Exalted Orbs):
+To compare everything within a budget (in Divine Orbs, at today's poe.ninja rate):
 
 ```
-.venv\Scripts\python scripts\advise.py builds\MyChar.xml --budget 100 --budget 1000 --opener
+.venv\Scripts\python scripts\advise.py builds\MyChar.xml --budget 5 --budget 100 --opener
 ```
 
 `verify_import.py` currently expects a companion/minion build. The tests need a build at `builds/SaneSpirit.xml`,

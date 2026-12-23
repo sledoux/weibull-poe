@@ -1,16 +1,20 @@
 """Compares what every specialist proposes and picks the best plan for a budget.
 
 Each pick is judged again on top of the picks before it, so overlapping upgrades are not counted twice. Proposals
-with doubts or without a known price are never picked; they are returned separately.
+with doubts, a poor chance or no known price are never picked; they are returned separately. The wishlist is the
+best combination if the unpriced ones (mostly rare items) turn out affordable.
 """
 import time
 from dataclasses import dataclass, field
 
-from .changes import Change, Proposal
+from .changes import Cost, Proposal
 from .free_fixes import MIN_SCORE, PARRY_EVERY, Finder, summary, workers
+from .market import market
 from .optimizers import load_all
+from .pricing import fill_in
 
 STEPS = 12
+SURE = 0.8  # gambles below this chance are the player's call
 
 
 @dataclass
@@ -27,6 +31,8 @@ class Plan:
 class Advice:
     plans: list      # one Plan per budget, smallest first
     best: dict       # source -> its best Proposals on the build as it is now
+    wishlist: Plan   # best combination at the largest budget if everything unpriced were affordable
+    market: object   # prices used
     unpriced: list   # would help, but nobody knows the price
     your_call: list  # would help, but gives something up that the numbers miss
     seconds: dict    # source -> time taken
@@ -57,17 +63,14 @@ def clash(a, b):
     return any(x[:n] == y[:n] for x in a for y in b for n in (min(len(x), len(y)),))
 
 
-def free_fixes(finder, options):
-    """The built-in single changes, as proposals."""
-    out = []
-    found = finder.rate(finder.supports()) + finder.rate(finder.items()) + finder.rate(finder.passives(finder.additions()[:25]))
-    for c in found:
-        if c.score >= MIN_SCORE:
-            p = Proposal("free fixes", c.title, [c], how=[c.title])
-            if c.kind != "passive":  # gems and runes do cost something
-                p.cost.likely, p.cost.basis = None, "price unknown"
-            out.append(p)
-    return out
+def runes(finder, options):
+    """Rune swaps and item quality; the specialists cover the rest."""
+    return [Proposal("runes", c.title, [c], Cost(likely=None, basis="price unknown"), [c.title])
+            for c in finder.rate(finder.items()) if c.score >= MIN_SCORE]
+
+
+def spend(p):
+    return p.cost.likely or 0.0
 
 
 def reach(finder, pool, budget, value):
@@ -76,7 +79,7 @@ def reach(finder, pool, budget, value):
     saved, start, first = finder.pob.api.save(), finder.base, len(finder.steps)
     try:
         while len(plan.steps) < STEPS:
-            left = [p for p in left if p.cost.likely <= budget - plan.spent and not clash(places(p), taken)]
+            left = [p for p in left if spend(p) <= budget - plan.spent and not clash(places(p), taken)]
             left = [p for p in finder.judge([again(p) for p in left]) if p.score * p.chance >= MIN_SCORE]
             for p in sorted(left, key=value, reverse=True):
                 undo, done = finder.pob.api.save(), len(finder.steps)
@@ -90,7 +93,7 @@ def reach(finder, pool, budget, value):
             left = [q for q in left if q is not p]
             taken |= places(p)
             plan.steps.append(p)
-            plan.spent += p.cost.likely
+            plan.spent += spend(p)
             plan.score += p.score * p.chance
         plan.after = summary(finder.base)
         return plan
@@ -105,9 +108,13 @@ def again(p):
     return Proposal(p.source, p.title, p.changes, p.cost, p.how, p.links, list(p.doubts), p.chance)
 
 
+def sure(p):
+    return not p.doubts and p.chance >= SURE
+
+
 def choose(finder, proposals, budgets):
     """Best plan for each budget: the better of 'biggest gain first' and 'most gain per orb first'."""
-    ready = [p for p in proposals if not p.doubts and p.cost.likely is not None]
+    ready = [p for p in proposals if sure(p) and p.cost.likely is not None]
     plans = []
     for budget in sorted(budgets):
         cheap = max(budget / 100, 1e-9)  # so free and nearly free upgrades are not infinitely attractive
@@ -120,10 +127,12 @@ def choose(finder, proposals, budgets):
 
 
 def advise(xml, budgets, goal="balanced", options=None, parry_every=PARRY_EVERY, keep=5):
-    options, seconds, failed, everything = options or {}, {}, {}, []
+    options, seconds, failed, everything = dict(options or {}), {}, {}, []
+    prices = options.setdefault("market", market())
+    options.setdefault("league", prices.league or "Standard")
     with workers(xml, goal, parry_every) as pool:
         finder = Finder(xml, goal, parry_every, pool)
-        specialists = [("free fixes", free_fixes)] + [(m.NAME, m.propose) for m in load_all()]
+        specialists = [("runes", runes)] + [(m.NAME, m.propose) for m in load_all()]
         for name, propose in specialists:
             t = time.perf_counter()
             try:
@@ -134,6 +143,7 @@ def advise(xml, budgets, goal="balanced", options=None, parry_every=PARRY_EVERY,
             check = finder.pob.equip()[0]["FightDPS"]
             if abs(check - finder.base[0]["FightDPS"]) > 1e-6 * max(1, check):
                 raise RuntimeError(f"{name} changed the build")
+        fill_in(everything, prices)
         price = options.get("prices") or {}
         for p in everything:
             if p.cost.likely is None and p.title in price:
@@ -141,6 +151,7 @@ def advise(xml, budgets, goal="balanced", options=None, parry_every=PARRY_EVERY,
                 p.cost.basis = "your price"
         judged = finder.judge(everything)
         plans = choose(finder, judged, budgets)
+        wishlist = reach(finder, [p for p in judged if sure(p)], max(budgets), lambda p: p.score)
     best = {name: [p for p in judged if p.source == name][:keep] for name, _ in specialists}
-    return Advice(plans, best, [p for p in judged if p.cost.likely is None and not p.doubts],
-                  [p for p in judged if p.doubts], seconds, failed)
+    return Advice(plans, best, wishlist, prices, [p for p in judged if p.cost.likely is None and sure(p)],
+                  [p for p in judged if not sure(p)], seconds, failed)
