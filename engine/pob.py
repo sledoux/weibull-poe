@@ -41,84 +41,6 @@ function dofile(path)
 end
 """
 
-API = r"""
-local api = {}
-local function plain(out)
-  local t = {}
-  for k, v in pairs(out or {}) do
-    if type(v) == "number" or type(v) == "boolean" then t[k] = v end
-  end
-  return t
-end
-function api.load(xml)
-  loadBuildFromXML(xml, "import")
-  local out = build.calcsTab.mainOutput
-  return plain(out), plain(out.Minion)
-end
-
-local function calculate()
-  local env = build.calcsTab.calcs.initEnv(build, "CALCULATOR")
-  build.calcsTab.calcs.perform(env)
-  return env
-end
-function api.item_in_slot(slot)
-  local it = build.itemsTab.items[build.itemsTab.slots[slot].selItemId]
-  return it and it:BuildRaw()
-end
--- Equip changes = { [slot] = raw item text, or false to empty it } together, calculate, restore.
--- PoB's own override shortcut is avoided: it takes one slot at a time and ignores Giant's Blood
--- granted by items. Third result: whether the off-hand had to come off to make the set legal.
-function api.equip(changes)
-  local tab = build.itemsTab
-  local set, restore, added = tab.activeItemSet, {}, {}
-  local function put(slot, id)
-    if restore[slot] == nil then restore[slot] = tab.slots[slot].selItemId end
-    tab.slots[slot].selItemId = id
-    set[slot].selItemId = id
-  end
-  local ok, env, dropped = pcall(function()
-    local nextId = -1
-    for slot, raw in pairs(changes) do
-      if not tab.slots[slot] then error("unknown slot " .. slot) end
-      local id = 0
-      if raw then
-        local item = new("Item"):Item(raw)
-        if not item.base then error("PoB cannot parse item for " .. slot) end
-        item:NormaliseQuality(); item:BuildModList()
-        id = nextId; nextId = nextId - 1
-        item.id = id; tab.items[id] = item; added[#added + 1] = id
-        if slot ~= "Weapon 2" and not tab:IsItemValidForSlot(item, slot, set) then
-          error("item does not fit " .. slot)
-        end
-      end
-      put(slot, id)
-    end
-    local env, dropped = calculate(), false
-    local off = tab.items[tab.slots["Weapon 2"].selItemId]
-    if off then
-      local flags = {
-        giantsBlood = env.modDB:Flag(nil, "GiantsBlood"),
-        instrumentsOfPower = env.modDB:Flag(nil, "InstrumentsOfPower"),
-        lordOfTheWilds = env.modDB:Flag(nil, "LordOfTheWilds"),
-        arcaneArchery = env.modDB:Flag(nil, "ArcaneArchery"),
-      }
-      if not tab:IsItemValidForSlot(off, "Weapon 2", set, flags) then
-        put("Weapon 2", 0); env = calculate(); dropped = true
-      end
-    end
-    return env, dropped
-  end)
-  for slot, id in pairs(restore) do
-    tab.slots[slot].selItemId = id; set[slot].selItemId = id
-  end
-  for _, id in ipairs(added) do tab.items[id] = nil end
-  if not ok then error(env, 0) end
-  local out = env.player.output
-  return plain(out), plain(out.Minion), dropped
-end
-return api
-"""
-
 
 class Pob:
     def __init__(self):
@@ -128,7 +50,7 @@ class Pob:
         self.lua.globals().HEADLESS_DIR = HEADLESS.as_posix()
         self.lua.execute(BOOT)
         self.lua.execute('dofile("HeadlessWrapper.lua")')
-        self.api = self.lua.execute(API)
+        self.api = self.lua.execute((Path(__file__).parent / "api.lua").read_text("utf-8"))
 
     def load(self, xml: bytes):
         """Load a build; returns (player stats, minion stats) from PoB's normal full calculation."""
@@ -143,3 +65,11 @@ class Pob:
         changes = {k: v if v else False for k, v in (changes or {}).items()}
         player, minion, dropped = self.api.equip(self.lua.table_from(changes))
         return dict(player), dict(minion), dropped
+
+    def table(self, value):
+        """Convert nested Python dicts/lists to Lua tables."""
+        if isinstance(value, dict):
+            return self.lua.table_from({k: self.table(v) for k, v in value.items()})
+        if isinstance(value, (list, tuple)):
+            return self.lua.table_from([self.table(v) for v in value])
+        return value

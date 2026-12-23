@@ -14,7 +14,7 @@ own calculation engine, run headless and read-only from your existing install.
 
 - [x] Load a Path of Building export and reproduce its stats
 - [x] What-if calculations for one or several items at once
-- [ ] Free fixes: passives, support gems, runes, quality
+- [x] Free fixes: passives, support gems, runes, item quality
 - [ ] Gear targets per slot, with trade search links
 - [ ] Budget planner
 - [ ] Comparison against a build you choose
@@ -35,6 +35,15 @@ mkdir builds
 .venv\Scripts\python scripts\extract_code.py code.txt builds\MyChar.xml
 .venv\Scripts\python scripts\verify_import.py builds\MyChar.xml
 ```
+
+Then look for improvements that need no new gear (takes under a minute):
+
+```
+.venv\Scripts\python scripts\free_fixes.py builds\MyChar.xml --goal balanced
+```
+
+Goals are `offense`, `balanced` and `defense`. Changes that give up something Path of Building doesn't measure are
+listed separately as "Your call".
 
 `verify_import.py` currently expects a companion/minion build. The tests need a build at `builds/SaneSpirit.xml`,
 which is not included.
