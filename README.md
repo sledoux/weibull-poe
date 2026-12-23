@@ -1,0 +1,42 @@
+# PoE2 Optimizer
+
+Work in progress: a local tool that answers "what should I upgrade next?" for a Path of Exile 2 character,
+starting with free fixes and then the best plan for a given budget.
+
+Every number comes from [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'s
+own calculation engine, run headless and read-only from your existing install.
+
+## Status
+
+- [x] Load a Path of Building export and reproduce its stats
+- [x] What-if calculations for one or several items at once
+- [ ] Free fixes: passives, support gems, runes, quality
+- [ ] Gear targets per slot, with trade search links
+- [ ] Budget planner
+- [ ] Comparison against a build you choose
+
+## Setup (Windows)
+
+Needs Python 3.13 and Path of Building (PoE2) 0.27.0. Set `POB_DIR` if PoB is not in its default folder.
+
+```
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+Export your character from PoB, save the code in a text file, then:
+
+```
+mkdir builds
+.venv\Scripts\python scripts\extract_code.py code.txt builds\MyChar.xml
+.venv\Scripts\python scripts\verify_import.py builds\MyChar.xml
+```
+
+`verify_import.py` currently expects a companion/minion build. The tests need a build at `builds/SaneSpirit.xml`,
+which is not included.
+
+## Credits
+
+`engine/pob_headless` contains two files from Path of Building Community (MIT, see the licence there).
+
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
