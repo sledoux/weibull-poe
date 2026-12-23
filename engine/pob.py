@@ -50,7 +50,9 @@ class Pob:
         self.lua.globals().HEADLESS_DIR = HEADLESS.as_posix()
         self.lua.execute(BOOT)
         self.lua.execute('dofile("HeadlessWrapper.lua")')
-        self.api = self.lua.execute((Path(__file__).parent / "api.lua").read_text("utf-8"))
+        here = Path(__file__).parent
+        self.fight = self.lua.execute((here / "fight.lua").read_text("utf-8"))
+        self.api = self.lua.compile((here / "api.lua").read_text("utf-8"))(self.fight)
 
     def load(self, xml: bytes):
         """Load a build; returns (player stats, minion stats) from PoB's normal full calculation."""

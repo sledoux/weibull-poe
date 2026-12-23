@@ -1,3 +1,4 @@
+local fight = ... -- engine/fight.lua
 local api = {}
 local function plain(out)
   local t = {}
@@ -12,9 +13,18 @@ function api.load(xml)
   return plain(out), plain(out.Minion)
 end
 
-local function calculate(override)
+local function calculate_main(override)
   local env = build.calcsTab.calcs.initEnv(build, "CALCULATOR", override)
   build.calcsTab.calcs.perform(env)
+  return env
+end
+local function calculate(override)
+  local env = calculate_main(override)
+  if fight.on() then
+    local dps, run = fight.measure(override)
+    env.player.output.FightDPS = dps
+    for i, ally in ipairs(run.allies) do env.player.output["AllyLife" .. i] = ally.life end
+  end
   return env
 end
 function api.item_in_slot(slot)
@@ -29,8 +39,7 @@ function api.equip(changes)
   local set, restore, added = tab.activeItemSet, {}, {}
   local function put(slot, id)
     if restore[slot] == nil then restore[slot] = tab.slots[slot].selItemId end
-    tab.slots[slot].selItemId = id
-    set[slot].selItemId = id
+    tab.slots[slot]:SetSelItemId(id)
   end
   local ok, env, dropped = pcall(function()
     local nextId = -1
@@ -65,7 +74,7 @@ function api.equip(changes)
     return env, dropped
   end)
   for slot, id in pairs(restore) do
-    tab.slots[slot].selItemId = id; set[slot].selItemId = id
+    tab.slots[slot]:SetSelItemId(id)
   end
   for _, id in ipairs(added) do tab.items[id] = nil end
   if not ok then error(env, 0) end
@@ -78,16 +87,40 @@ local function result(env)
   return plain(out), plain(out.Minion)
 end
 
--- Config the export left at a value that hides a real effect. PoB leaves companion Rage at 0, which makes
--- Rage supports look useless; it only counts when the companion can gain Rage and is capped at its maximum.
-function api.assume_companion_rage()
-  local tab = build.configTab
-  if (tab.input.multiplierMinionRage or 0) > 0 then return false end
-  local before = calculate().player.output
-  tab.input.multiplierMinionRage = 1000
-  tab:BuildModList()
-  local after = calculate().player.output
-  return before.Minion ~= nil and before.Minion.CombinedDPS ~= after.Minion.CombinedDPS
+-- Switch on whole-fight damage: from here every what-if also reports FightDPS and each companion's life.
+function api.start_fight(options) fight.start(options) end
+function api.fight_details() return fight.details() end
+function api.fight_uncounted() return fight.uncounted() end
+
+-- Undo point for the tree, equipped items and gems.
+function api.save()
+  local saved = { tree = build.spec:CreateUndoState(), slots = {}, gems = {} }
+  for name, slot in pairs(build.itemsTab.slots) do saved.slots[name] = slot.selItemId end
+  for g, group in ipairs(build.skillsTab.socketGroupList) do
+    saved.gems[g] = { display = group.displayGemList, enabled = group.enabled }
+    for i, gem in ipairs(group.gemList) do saved.gems[g][i] = { gem = gem, copy = copyTable(gem, true) } end
+  end
+  return saved
+end
+function api.restore(saved)
+  local tab, list = build.itemsTab, build.skillsTab.socketGroupList
+  for name, id in pairs(saved.slots) do
+    if tab.slots[name].selItemId ~= id then tab.slots[name]:SetSelItemId(id) end
+  end
+  build.spec:RestoreUndoState(saved.tree)
+  for g = #list, 1, -1 do
+    local group, old = list[g], saved.gems[g]
+    if not old then list[g] = nil else
+      for i = #group.gemList, 1, -1 do group.gemList[i] = nil end
+      for i, s in ipairs(old) do
+        for k in pairs(s.gem) do s.gem[k] = nil end
+        for k, v in pairs(s.copy) do s.gem[k] = v end
+        group.gemList[i] = s.gem
+      end
+      group.enabled = old.enabled
+      group.displayGemList = old.display
+    end
+  end
 end
 
 ---- Passive tree ----------------------------------------------------------------------------
@@ -121,7 +154,7 @@ local function branch(node)
 end
 -- Points of kind `mode` (0 = normal, 1-3 = weapon set) that can be refunded without orphaning others.
 function api.removals(maxPoints)
-  local set, found = calculate().weaponSet, {}
+  local set, found = calculate_main().weaponSet, {}
   for _, node in pairs(build.spec.allocNodes) do
     local mode = node.allocMode or 0
     if ordinary(node) and (mode == 0 or mode == set) then
@@ -137,7 +170,7 @@ function api.removals(maxPoints)
 end
 -- One breadth-first pass per point kind, with the same rules as PassiveSpec:GetAllocationPath.
 function api.additions(maxPoints)
-  local spec, set, found = build.spec, calculate().weaponSet, {}
+  local spec, set, found = build.spec, calculate_main().weaponSet, {}
   for _, mode in ipairs({ 0, set }) do
     local prev, depth, queue = {}, {}, {}
     for _, node in pairs(spec.allocNodes) do
@@ -246,64 +279,75 @@ function api.edited_item(slot, runes, quality)
   item:BuildModList()
   return item:BuildRaw()
 end
+-- Really equip an item, in an empty slot too. The item it replaces stays in the build's item list.
 function api.apply_item(slot, raw)
-  local tab, id = build.itemsTab, build.itemsTab.slots[slot].selItemId
-  local item = new("Item"):Item(raw)
+  local tab, item = build.itemsTab, new("Item"):Item(raw)
+  if not item.base then error("PoB cannot parse item for " .. slot) end
   item:NormaliseQuality(); item:BuildModList()
+  local id = 1
+  while tab.items[id] do id = id + 1 end
   item.id = id
   tab.items[id] = item
+  tab.slots[slot]:SetSelItemId(id)
 end
 
 ---- Support gems ----------------------------------------------------------------------------
 
-local function main_group() return build.skillsTab.socketGroupList[build.mainSocketGroup] end
+local function group_at(index) return build.skillsTab.socketGroupList[index] end
 local function families(effect)
   local t = {}
   for _, f in ipairs(effect.gemFamily or {}) do t[f] = true end
   return t
 end
+-- Supports in every skill whose damage counts, with what else could go in each socket.
 function api.supports()
-  local group, env = main_group(), calculate()
-  local current, options, seen = {}, {}, {}
-  for i, gem in ipairs(group.gemList) do
-    if gem.gemData and gem.gemData.grantedEffect.support then
-      local fams = {}
-      for f in pairs(families(gem.gemData.grantedEffect)) do fams[#fams + 1] = f end
-      current[#current + 1] = { index = i, name = gem.nameSpec, families = fams }
+  local env, out = calculate_main(), {}
+  for groupIndex, group in ipairs(build.skillsTab.socketGroupList) do
+    local skill
+    for _, s in ipairs(env.player.activeSkillList) do if s.socketGroup == group then skill = skill or s end end
+    if skill and (group.includeInFullDPS or groupIndex == build.mainSocketGroup) then
+      local current, options, seen = {}, {}, {}
+      for i, gem in ipairs(group.gemList) do
+        if gem.gemData and gem.gemData.grantedEffect.support then
+          local fams = {}
+          for f in pairs(families(gem.gemData.grantedEffect)) do fams[#fams + 1] = f end
+          current[#current + 1] = { index = i, name = gem.nameSpec, families = fams, description = gem.gemData.grantedEffect.description }
+        end
+      end
+      for id, gem in pairs(build.data.gems) do
+        local effect = gem.grantedEffect
+        if effect.support and not effect.isLineage and not effect.legacy and not effect.fromItem and not effect.fromTree
+          and not effect.hidden and not seen[gem.name] and calcLib.canGrantedEffectSupportActiveSkill(effect, skill) then
+          seen[gem.name] = true
+          local fams = {}
+          for f in pairs(families(effect)) do fams[#fams + 1] = f end
+          options[#options + 1] = { id = id, name = gem.name, families = fams, description = effect.description }
+        end
+      end
+      out[#out + 1] = { group = groupIndex, skill = group.gemList[1] and group.gemList[1].nameSpec, current = current, options = options }
     end
   end
-  for id, gem in pairs(build.data.gems) do
-    local effect = gem.grantedEffect
-    if effect.support and not effect.isLineage and not effect.legacy and not effect.fromItem and not effect.fromTree
-      and not effect.hidden and not seen[gem.name]
-      and calcLib.canGrantedEffectSupportActiveSkill(effect, env.player.mainSkill) then
-      seen[gem.name] = true
-      local fams = {}
-      for f in pairs(families(effect)) do fams[#fams + 1] = f end
-      options[#options + 1] = { id = id, name = gem.name, families = fams, description = effect.description }
-    end
-  end
-  return { skill = group.gemList[1] and group.gemList[1].nameSpec, current = current, options = options }
+  return out
 end
-local function swap_support(index, gemId)
-  local group, gem = main_group(), build.data.gems[gemId]
+local function swap_support(groupIndex, index, gemId)
+  local group, gem = group_at(groupIndex), build.data.gems[gemId]
   local old = group.gemList[index]
   group.gemList[index] = { level = gem.naturalMaxLevel, quality = 0, count = 1, enabled = true, enableGlobal1 = true,
     enableGlobal2 = true, gemId = gemId, nameSpec = gem.name, skillId = gem.grantedEffectId }
   build.skillsTab:ProcessSocketGroup(group)
   return group, old
 end
-function api.try_support(index, gemId)
-  local display = main_group().displayGemList
-  local group, old = swap_support(index, gemId)
+function api.try_support(groupIndex, index, gemId)
+  local display = group_at(groupIndex).displayGemList
+  local group, old = swap_support(groupIndex, index, gemId)
   local ok, env = pcall(calculate)
   group.gemList[index] = old
   group.displayGemList = display
   if not ok then error(env, 0) end
   return result(env)
 end
-function api.without_support(index)
-  local gem = main_group().gemList[index]
+function api.without_support(groupIndex, index)
+  local gem = group_at(groupIndex).gemList[index]
   local was = gem.enabled
   gem.enabled = false
   local ok, env = pcall(calculate)
@@ -311,6 +355,6 @@ function api.without_support(index)
   if not ok then error(env, 0) end
   return result(env)
 end
-function api.apply_support(index, gemId) swap_support(index, gemId) end
+function api.apply_support(groupIndex, index, gemId) swap_support(groupIndex, index, gemId) end
 
 return api

@@ -15,7 +15,9 @@ own calculation engine, run headless and read-only from your existing install.
 - [x] Load a Path of Building export and reproduce its stats
 - [x] What-if calculations for one or several items at once
 - [x] Free fixes: passives, support gems, runes, item quality
-- [ ] Gear targets per slot, with trade search links
+- [x] Whole-fight damage: every companion, Rage, ailment and Parry uptimes worked out from the build
+- [ ] Specialists that each propose upgrades: tree and jewels, gear and uniques, skills and supports, crafting
+- [ ] An advisor that compares them all and picks the best plan for a budget
 - [ ] Budget planner
 - [ ] Comparison against a build you choose
 
@@ -44,6 +46,8 @@ Then look for improvements that need no new gear (takes under a minute):
 
 Goals are `offense`, `balanced` and `defense`. Changes that give up something Path of Building doesn't measure are
 listed separately as "Your call".
+
+Damage is a long boss fight. `--parry-every 8` sets how often you parry and mark, in seconds, for builds that do.
 
 `verify_import.py` currently expects a companion/minion build. The tests need a build at `builds/SaneSpirit.xml`,
 which is not included.

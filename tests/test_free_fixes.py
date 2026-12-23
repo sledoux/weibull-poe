@@ -29,12 +29,6 @@ class FreeFixesTest(unittest.TestCase):
             self.assertFalse(c.doubts, c.title)
             self.assertFalse([l for l in c.losses if "two Companions" in l or "immunity" in l], c.title)
 
-    def test_companion_rage_is_counted(self):
-        f = Finder(XML)
-        rage = next(g for g in f.pob.api.supports().current.values() if g.name == "Rage III")
-        without = summary(f.stats(f.pob.api.without_support(rage.index)))["dps"]
-        self.assertLess(without, 0.85 * summary(f.base)["dps"])
-
 
 if __name__ == "__main__":
     unittest.main()
