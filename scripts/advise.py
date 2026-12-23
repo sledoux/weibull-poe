@@ -1,6 +1,6 @@
-"""Usage: advise.py build.xml --budget 50 [--budget 500 ...] [--goal offense|balanced|defense] [--parry-every SECONDS]
+"""Usage: advise.py build.xml --budget 50 [--budget 500 ...] [--goal offense|balanced|defense] [--opener | --parry-every SECONDS]
 
-Budgets are in Exalted Orbs."""
+Budgets are in Exalted Orbs. --opener judges damage over one parry window instead of a long fight."""
 import argparse, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -32,9 +32,10 @@ if __name__ == "__main__":
     ap.add_argument("build"); ap.add_argument("--budget", type=float, action="append", required=True)
     ap.add_argument("--goal", choices=GOALS, default="balanced")
     ap.add_argument("--parry-every", type=float, default=PARRY_EVERY)
+    ap.add_argument("--opener", action="store_true")
     ap.add_argument("--league", help="for trade links and prices")
     args = ap.parse_args()
-    a = advise(Path(args.build).read_bytes(), args.budget, args.goal, {"league": args.league} if args.league else {}, args.parry_every)
+    a = advise(Path(args.build).read_bytes(), args.budget, args.goal, {"league": args.league} if args.league else {}, None if args.opener else args.parry_every)
     for plan in a.plans:
         print(f"\n=== Best plan for {plan.budget:g} ex (spends ~{plan.spent:.3g}) ===")
         for n, p in enumerate(plan.steps, 1): show(f"{n}.", p)

@@ -40,6 +40,9 @@ def places(proposal):
         if c.kind in ("item", "rune", "quality"):
             socket = c.args[1] if c.kind == "rune" else c.kind
             out.add(("slot", c.args[0]) if c.kind == "item" else ("slot", c.args[0], socket))
+        elif c.kind == "skills":  # edits: see optimizers/skills.py
+            for edit in c.args[0]:
+                out.add(("gem", edit[1]) if edit[0] == "supports" else tuple(map(str, edit[:2])))
         elif c.kind == "support":
             out.add(("gem", c.args[0], c.args[1]))
         elif c.kind != "passive":  # passives are re-checked against the real tree instead

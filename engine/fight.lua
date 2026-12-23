@@ -1,4 +1,5 @@
--- Sustained boss-fight damage: every companion/minion plus the main skill, with combat effects taken from what the
+-- Boss-fight damage, either sustained or an opener (one parry, then burst while the debuff lasts; everything ramps
+-- up from nothing): every companion/minion plus the main skill, with combat effects taken from what the
 -- build itself supplies instead of from config tick boxes.
 --
 -- PoB's config holds effects like "enemy is Bleeding" as fixed yes/no answers. Here each one gets an uptime worked
@@ -23,6 +24,7 @@ local EFFECTS = {
 }
 local SMALL = 0.02        -- uptime differences below this are not worth another calculation
 local PARRIED_SECONDS = 2 -- base duration of the Parried debuff; PoB has no value for it
+local OPENER_SECONDS = 5  -- length of the opener for builds that do not parry
 local state               -- set by fight.start
 
 -- Build-up effects. After one triggers, PoB's game data gives a raised threshold ("ThresholdModifier" %) for
@@ -82,12 +84,17 @@ local function harvest(run, env, actor, skill, count)
     ignite = out.IgniteDPS or 0, life = out.Life }
   if dps > 0 then
     local rate = (out.HitSpeed or out.Speed or 0) * (out.HitChance or 100) / 100 * (out.DpsMultiplier or 1) * count
+    run.crits = (run.crits or 0) + rate * (out.CritChance or 0) / 100
     local stacks = run.stacks
     for effect, name in pairs({ Bleeding = "Bleed", Poisoned = "Poison", Ignited = "Ignite" }) do
       if (out[name .. "DPS"] or 0) > 0 then
-        stacks[effect] = (stacks[effect] or 0) + out[name .. "StackPotential"] * out[name .. "StacksMax"] * count
+        local n = out[name .. "StackPotential"] * out[name .. "StacksMax"] * count
+        stacks[effect] = (stacks[effect] or 0) + n
+        entry[effect .. "Rate"] = n / out[name .. "Duration"]
+        run.seconds[effect] = out[name .. "Duration"]
       end
     end
+    run.seconds.Chilled, run.seconds.Shocked = out.ChillDuration or run.seconds.Chilled, out.ShockDuration or run.seconds.Shocked
     if (out.ChillDuration or 0) > 0 then stacks.Chilled = (stacks.Chilled or 0) + rate * out.ChillDuration end
     if (out.ShockDuration or 0) > 0 then stacks.Shocked = (stacks.Shocked or 0) + rate * out.ShockDuration * chance(out, "Shock") end
     for effect, name in pairs({ ["Heavy Stunned"] = "HeavyStun", Frozen = "Freeze", Electrocuted = "Electrocute", Pinned = "Pin" }) do
@@ -107,7 +114,8 @@ local function harvest(run, env, actor, skill, count)
     if (out.MaximumRage or 0) > 0 and rate > 0 then
       local gain = 0
       for _, mod in ipairs(actor.modDB.mods["Condition:CanGainRage"] or {}) do gain = gain + (tonumber(mod.value) or 0) end
-      entry.rage, entry.maxRage = out.Rage, out.MaximumRage
+      entry.rage, entry.maxRage, entry.rageEffect = out.Rage, out.MaximumRage, out.RageEffect or 0
+      entry.ragePerSecond = gain * rate / count
       entry.rageSeconds = gain > 0 and out.MaximumRage / gain / rate * count or nil
       entry.rageHolds = (out.InherentRageLoss or 0) == 0 or count / rate < (out.InherentRageLossDelay or 0)
     end
@@ -123,7 +131,7 @@ end
 -- One pass over every counted skill, with the enemy effects in `assumed` switched on.
 local function pass(override, assumed, detail)
   set_config(assumed)
-  local run = { stacks = {}, buildup = {}, allies = {}, uses = {} }
+  local run = { stacks = {}, seconds = {}, buildup = {}, allies = {}, uses = {} }
   local perform, depth = calcs.perform, 0
   calcs.perform = function(env, ...)
     depth = depth + 1
@@ -170,7 +178,7 @@ local function ground_shock(env)
         local trigger = data.skills["TriggeredChargedMarkPlayer"]
         for _, stat in ipairs(trigger.statSets[1].constantStats) do
           if stat[1] == "base_skill_effect_duration" then
-            best = math.max(best, stat[2] / 1000 * calcLib.mod(skill.skillModList, skill.skillCfg, "Duration") / state.parryEvery)
+            best = math.max(best, stat[2] / 1000 * calcLib.mod(skill.skillModList, skill.skillCfg, "Duration") / (state.parryEvery or 1))
           end
         end
       end
@@ -179,22 +187,37 @@ local function ground_shock(env)
   return math.min(1, best)
 end
 
+-- Average, over the first `seconds`, of the chance that something applied `rate` times a second has started.
+local function ramp(rate, seconds)
+  local n = rate * seconds
+  return n > 1e-9 and 1 - (1 - math.exp(-n)) / n or 0
+end
+
 local function uptimes(run)
   local up = {}
   if run.parry then
     run.parrySeconds = parry_seconds(run.env)
-    run.parryUptime = state.parryAlways and 1 or math.min(1, run.parrySeconds / state.parryEvery)
   end
-  for effect, n in pairs(run.stacks) do up[effect] = 1 - math.exp(-n) end -- chance at least one is active
+  if not state.parryEvery then
+    -- Fixed by the build as it came in: a shorter debuff must leave part of the window without it.
+    state.opener = state.opener or run.parry and run.parrySeconds or OPENER_SECONDS
+    run.opener = state.opener
+  end
+  if run.parry then
+    run.parryUptime = state.parryAlways and 1 or math.min(1, run.parrySeconds / (state.parryEvery or run.opener))
+  end
+  for effect, n in pairs(run.stacks) do -- chance at least one is active
+    up[effect] = run.opener and ramp(n / run.seconds[effect], run.opener) or 1 - math.exp(-n)
+  end
   for effect, kind in pairs({ ["Heavy Stunned"] = "HeavyStun", Frozen = "Freeze", Electrocuted = "Electrocute", Pinned = "Pin" }) do
     -- build-up was calculated with Parried always on; scale it to the time it really is
     local perSecond = (run.buildup[effect] or 0) * (run.parry and (1 + run.parry * run.parryUptime) / (1 + run.parry) or 1)
     if perSecond > 0 then
       local seconds, extra = buildup(kind)
-      up[effect] = seconds / (seconds + 100 / perSecond + extra)
+      up[effect] = run.opener and math.max(0, 1 - 100 / perSecond / run.opener) or seconds / (seconds + 100 / perSecond + extra)
     end
   end
-  run.groundShock = ground_shock(run.env)
+  run.groundShock = ground_shock(run.env) * (run.opener and ramp(run.crits or 0, run.opener) or 1) -- a crit sets it off
   up.Shocked = 1 - (1 - (up.Shocked or 0)) * (1 - run.groundShock)
   up["Critically Weak"] = run.weak and 1 or 0
   for name in pairs(state.pinned) do up[name] = 1 end
@@ -211,6 +234,27 @@ function fight.measure(override)
     for _, a in ipairs(run.allies) do if a.parried then hits = hits + a.dps * run.cull end end
     run.parryHits = hits / (1 + run.parry)                                     -- attack hits without the debuff
     dps = dps - hits + run.parryHits * (1 + run.parry * run.parryUptime)
+  end
+  if run.opener then
+    -- Rage builds hit by hit, and damage over time only counts once it has been applied.
+    local lost = 0
+    for _, a in ipairs(run.allies) do
+      if (a.rageEffect or 0) > 0 then
+        local full = a.ragePerSecond > 0 and a.maxRage / a.ragePerSecond or math.huge
+        local t = run.opener
+        a.averageRage = a.maxRage * (t <= full and t / full / 2 or 1 - full / t / 2)
+        lost = lost + a.dps * (1 - (1 + a.averageRage / a.maxRage * a.rageEffect / 100) / (1 + a.rageEffect / 100))
+      end
+    end
+    for effect, name in pairs({ Bleeding = "bleed", Poisoned = "poison", Ignited = "ignite" }) do
+      local best, rate = 0, 0
+      for _, a in ipairs(run.allies) do if a[name] > best then best, rate = a[name], a[effect .. "Rate"] or 0 end end
+      if best > 0 then
+        local steady = math.min(1, rate * run.seconds[effect])
+        lost = lost + best * math.max(0, 1 - ramp(rate, run.opener) / steady)
+      end
+    end
+    dps = dps - lost * run.cull
   end
   local base = run.dps
   for _, e in ipairs(EFFECTS) do
@@ -230,7 +274,8 @@ function fight.measure(override)
   return dps, run
 end
 
--- Choose which skills count and which effects are normally on. options: parryEvery = seconds between parries.
+-- Choose which skills count and which effects are normally on. options: parryEvery = seconds between parries,
+-- nil for the opener.
 function fight.start(options)
   calcs, config = build.calcsTab.calcs, build.configTab
   state = { parryEvery = options.parryEvery, pinned = {}, assumed = {}, wanted = {}, ticked = {} }
@@ -293,7 +338,7 @@ function fight.details()
   for _, e in ipairs(EFFECTS) do
     effects[#effects + 1] = { name = e.name, uptime = run.up[e.name] or 0, pinned = state.pinned[e.name] or false, ticked = state.ticked[e.name] or false }
   end
-  return { dps = dps, allies = run.allies, effects = effects, groundShock = run.groundShock, parry = run.parry and { more = run.parry, seconds = run.parrySeconds,
+  return { dps = dps, allies = run.allies, effects = effects, groundShock = run.groundShock, opener = run.opener, parry = run.parry and { more = run.parry, seconds = run.parrySeconds,
     uptime = run.parryUptime, always = state.parryAlways, every = state.parryEvery } or nil }
 end
 

@@ -48,6 +48,13 @@ Goals are `offense`, `balanced` and `defense`. Changes that give up something Pa
 listed separately as "Your call".
 
 Damage is a long boss fight. `--parry-every 8` sets how often you parry and mark, in seconds, for builds that do.
+`--opener` judges the first parry window only: one parry, Rage and ailments starting from nothing, then burst.
+
+To compare everything within a budget (in Exalted Orbs):
+
+```
+.venv\Scripts\python scripts\advise.py builds\MyChar.xml --budget 100 --budget 1000 --opener
+```
 
 `verify_import.py` currently expects a companion/minion build. The tests need a build at `builds/SaneSpirit.xml`,
 which is not included.

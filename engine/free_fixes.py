@@ -3,7 +3,7 @@
 Greedy: apply the best change, recalculate, look again. Each gain is therefore measured on top of the
 changes before it, and the reported total comes from PoB, not from adding percentages.
 
-Damage is a sustained boss fight with every companion counted; see engine/fight.lua.
+Damage is a boss fight, sustained or just the opener, with every companion counted; see engine/fight.lua.
 
 PoB does not measure everything (area, presence, immunities, "two companions"...). A change that gives up
 something unmeasured is never applied; the best of those are returned separately as trade-offs to judge.
@@ -24,7 +24,7 @@ MAX_POINTS = 5     # longest passive path / largest refund considered
 SHORTLIST = 25     # candidates per kind re-tested after each applied change
 MIN_SCORE = 0.004  # ignore changes smaller than about 0.4%
 SUPPORTS_KEPT = 25 # supports per skill that get tried in every socket
-PARRY_EVERY = 8.0  # seconds between parries on a boss, for builds that use Parry
+PARRY_EVERY = 8.0  # seconds between parries on a boss; None = opener: one parry, then burst
 WORKERS = int(os.environ.get("WEIBULL_WORKERS") or max(1, min(10, (os.cpu_count() or 2) // 2)))
 # Support descriptions that promise something the damage and life numbers leave out.
 LOSES = re.compile(r"take and deal less|take less|leech|area of effect|splash|portion of hit damage|recoup", re.I)
@@ -78,7 +78,7 @@ class Finder:
     def __init__(self, xml, goal="balanced", parry_every=PARRY_EVERY, pool=None):
         self.pob, self.goal, self.pool, self.steps = Pob(), goal, pool, []
         self.pob.load(xml)
-        self.pob.api.start_fight(self.pob.table({"parryEvery": parry_every}))
+        self.pob.api.start_fight(self.pob.table({"parryEvery": parry_every} if parry_every else {}))
         self.base = self.pob.equip()
 
     def stats(self, lua_result):

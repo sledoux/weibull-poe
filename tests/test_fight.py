@@ -12,6 +12,7 @@ class FightTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.usual, cls.never, cls.always = Finder(XML), Finder(XML, parry_every=NEVER), Finder(XML, parry_every=0.1)
+        cls.opener = Finder(XML, parry_every=None)
 
     def details(self, f):
         d = plain(f.pob.api.fight_details())
@@ -57,6 +58,28 @@ class FightTest(unittest.TestCase):
         lost_hits = (sum(a["dps"] for a in base["allies"]) - sum(a["dps"] for a in d["allies"])) / (1 + d["parry"]["more"])
         gained = by["Mighty Silverfist"]["bleed"] - by["Diretusk Boar"]["bleed"]
         self.assertAlmostEqual(d["dps"] - base["dps"], gained - lost_hits, delta=0.03 * base["dps"])
+
+    def test_opener_ramps_up_from_nothing(self):
+        d, long_ = self.details(self.opener), self.details(self.always)
+        self.assertEqual(d["parry"]["uptime"], 1)
+        self.assertAlmostEqual(d["opener"], d["parry"]["seconds"])
+        rage = {a["name"]: a.get("averageRage") for a in d["allies"]}
+        by = {a["name"]: a for a in d["allies"]}
+        silver = by["Mighty Silverfist"]
+        self.assertAlmostEqual(rage["Mighty Silverfist"], silver["ragePerSecond"] * d["opener"] / 2, delta=1e-6)
+        self.assertGreater(rage["Wild Bear Spirit"], rage["Mighty Silverfist"])
+        self.assertLess(d["up"]["Bleeding"], long_["up"]["Bleeding"])
+        self.assertLess(d["dps"], long_["dps"])
+
+    def test_shorter_parried_debuff_costs_opener_damage(self):
+        f, before = self.opener, self.details(self.opener)
+        node = next(n for r in plain(f.pob.api.removals(5)) for n in r["nodes"] if any("increased Skill Effect Duration" in l for l in n["lines"]))
+        without = f.stats(f.pob.api.without_node(node["id"]))[0]["FightDPS"]
+        self.assertLess(without, 0.98 * before["dps"])
+
+    def test_bleed_is_worth_less_in_the_opener(self):
+        gain = lambda f: self.swap(f, "Companion: Mighty Silverfist", "Rapid Attacks II", "Bleed III")["dps"] / self.details(f)["dps"]
+        self.assertLess(gain(self.opener), gain(self.never))
 
     def test_what_ifs_leave_the_build_unchanged(self):
         before = self.usual.pob.equip()[0]["FightDPS"]
