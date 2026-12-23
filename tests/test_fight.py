@@ -1,4 +1,4 @@
-import sys, unittest
+import re, sys, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -73,9 +73,14 @@ class FightTest(unittest.TestCase):
 
     def test_shorter_parried_debuff_costs_opener_damage(self):
         f, before = self.opener, self.details(self.opener)
-        node = next(n for r in plain(f.pob.api.removals(5)) for n in r["nodes"] if any("increased Skill Effect Duration" in l for l in n["lines"]))
-        without = f.stats(f.pob.api.without_node(node["id"]))[0]["FightDPS"]
-        self.assertLess(without, 0.98 * before["dps"])
+        found = [(int(m[1]), n.id) for n in f.pob.lua.eval("build.spec.allocNodes").values() for l in (n.sd or {}).values()
+                 for m in [re.match(r"(\d+)% increased Parried Debuff Duration", l)] if m]
+        percent, node = max(found)
+        shorter = percent / 100 / (before["opener"] / 2 / 1.35)  # 2s base; Prolonged Duration II is 35% more
+        bonus = before["parry"]["more"] / (1 + before["parry"]["more"])
+        without = f.stats(f.pob.api.without_node(node))[0]["FightDPS"]
+        self.assertAlmostEqual(1 - without / before["dps"], shorter * bonus, delta=0.01)
+        self.assertLess(without, before["dps"])
 
     def test_bleed_is_worth_less_in_the_opener(self):
         gain = lambda f: self.swap(f, "Companion: Mighty Silverfist", "Rapid Attacks II", "Bleed III")["dps"] / self.details(f)["dps"]
