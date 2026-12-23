@@ -1,7 +1,11 @@
-# PoE2 Optimizer
+# Weibull
 
-Work in progress: a local tool that answers "what should I upgrade next?" for a Path of Exile 2 character,
-starting with free fixes and then the best plan for a given budget.
+*Every build breaks at its weakest link.*
+
+Waloddi Weibull was a Swedish engineer who studied why things break. His insight: a chain is only as strong as its
+weakest link. Your build is too. Weibull finds that link, then the best way to strengthen it on your budget.
+
+Weibull is a local tool for Path of Exile 2, and a work in progress.
 
 Every number comes from [Path of Building (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)'s
 own calculation engine, run headless and read-only from your existing install.
