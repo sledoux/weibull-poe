@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 import lupa.luajit21 as lupa
 
-from .crafting import FLOORS, REVEALED, TIERS, Item, _none, family_weights, legal
+from .crafting import FLOORS, REVEALED, TIERS, Item, family_weights, legal, reveal_miss
 
 SIDES = ("Prefix", "Suffix")
 SIDE_OMEN = {"Prefix": "Sinistral", "Suffix": "Dextral"}
@@ -196,8 +196,8 @@ class Planner:
             self.shares[key] = codes, [len(f) for f in families], total
         return self.shares[key]
 
-    def weights(self, state, side, floor, cursed=False):
-        codes, families, total = self.share(floor, cursed)
+    def weights(self, state, side, floor):
+        codes, families, total = self.share(floor)
         taken = {c % LOW for c, _ in state[1] if c < JUNK}
         out = {}
         for s in self.room(state) if side is None else [side] if side in self.room(state) else []:
@@ -242,32 +242,43 @@ class Planner:
     def reveal(self, state, side, floor, echoes, lord=None):
         """Best of three modifiers: the hardest wanted one to get; otherwise a useless one.
         lord: tag of the Abyss lord one of the three is certain to come from."""
-        rest = self.weights(state, side, floor, cursed=True)
-        key = tuple(sorted(rest.items())), floor, echoes, lord
-        if key not in self.reveals:
-            families = self.share(floor, True)[1]
-            pool, total = {}, sum(rest.values())
-            sure = [m for m in legal(self.cursed, self.level, floor) if lord in m.tags and self.side(self.code(m)) in ((0, 1) if side is None else (side,))
-                    and self.side(self.code(m)) in self.room(state) and (self.code(m) >= LOW or self.code(m) in rest)] if lord else []
-            for c, w in rest.items():        # useless ones as so many equal families
-                if c < JUNK: pool[_Option(c, SIDES[self.side(c)], c % LOW)] = w / total
-                else:
-                    n = max(1, families[self.side(c)])
-                    for k in range(n): pool[_Option(c, SIDES[self.side(c)], ("junk", c, k))] = w / n / total
-            out, before, seen = {}, 0.0, {}
-            for o in sorted((o for o in pool if o.code < LOW), key=pool.get):
-                seen[o.side, o.group] = pool[o]
-                miss = _none(pool, seen, REVEALED - bool(sure))
-                if sure: miss *= 1 - sum(self.code(m) in {x.code for x in pool if (x.side, x.group) in seen and x.code < LOW} for m in sure) / len(sure)
-                now = 1 - miss
-                out[o.code], before = now - before, now
-            if echoes: out = {c: p * (2 - before) for c, p in out.items()}
-            left, junk = 1 - sum(out.values()), {c: w for c, w in rest.items() if c >= LOW}
-            whole = sum(junk.values())
-            if whole:
-                for c, w in junk.items(): out[c] = left * w / whole
-            self.reveals[key] = out
-        return {(state[0], tuple(sorted(state[1] + ((c, DESECRATED),)))): p for c, p in self.reveals[key].items() if p > 0}
+        here = [s for s in self.room(state) if side in (None, s)]
+        ordinary = {s: self.weights(state, s, floor) for s in here}
+        total, out = sum(sum(w.values()) for w in ordinary.values()), Counter()
+        for s in here:
+            share = sum(ordinary[s].values()) / total if total else 1 / len(here)
+            for c, p in self.reveal_on(state, s, ordinary[s], floor, echoes, lord).items(): out[c] += share * p
+        return {(state[0], tuple(sorted(state[1] + ((c, DESECRATED),)))): p for c, p in out.items() if p > 0}
+
+    def reveal_on(self, state, side, rest, floor, echoes, lord):
+        """{code: chance} for a reveal on one side; rest: weights of the ordinary modifiers there."""
+        taken = tuple(sorted({c % LOW for c, _ in state[1] if c < JUNK}))
+        key = side, tuple(sorted(rest.items())), taken, floor, echoes, lord
+        if key in self.reveals: return self.reveals[key]
+        pool, name, total = {}, SIDES[side], sum(rest.values()) or 1.0
+        for c, w in rest.items():            # useless ones as so many equal families
+            if c < JUNK: pool[_Option(c, name, c % LOW)] = w / total
+            else:
+                n = max(1, self.share(floor)[1][side])
+                for k in range(n): pool[_Option(c, name, ("junk", c, k))] = w / n / total
+        only, sure = [], []
+        for m in legal(self.base.mods["Desecrated"], self.level, floor):
+            c = self.code(m)
+            if m.side != name or (c < JUNK and c % LOW in taken): continue
+            only.append(_Option(c, name, ("only", m.id)))
+            if lord and lord in m.tags: sure.append(only[-1])
+        chance = {c: 1 - reveal_miss(pool, only, {o for o in [*pool, *only] if o.code == c}, REVEALED, sure)
+                  for c in {o.code for o in [*pool, *only] if o.code < LOW}}
+        out, before, hit = {}, 0.0, set()
+        for c in sorted(chance, key=chance.get):
+            hit |= {o for o in [*pool, *only] if o.code == c}
+            now = 1 - reveal_miss(pool, only, hit, REVEALED, sure)
+            out[c], before = now - before, now
+        if echoes: out, before = {c: p * (2 - before) for c, p in out.items()}, before * (2 - before)
+        junk = {c: w for c, w in rest.items() if c >= LOW}
+        for c, w in (junk or {JUNK + side: 1.0}).items(): out[c] = (1 - before) * w / (sum(junk.values()) or 1.0)
+        self.reveals[key] = out
+        return out
 
     # -- what can be done --
 

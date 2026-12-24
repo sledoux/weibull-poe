@@ -94,7 +94,7 @@ class OnRealItems(unittest.TestCase):
 
     @staticmethod
     def best(b, text, tiers=99):
-        family = [m for m in b.mods["Item"] + b.mods["Bloodmarked"] if text in show(m).lower() and m.level <= 82]
+        family = [m for m in b.mods["Item"] + b.mods["Desecrated"] + b.mods["Bloodmarked"] if text in show(m).lower() and m.level <= 82]
         levels = sorted({m.level for m in family})[-tiers:]
         return Want(tuple(m for m in family if m.level in levels))
 
@@ -187,6 +187,16 @@ class OnRealItems(unittest.TestCase):
     def test_putrefaction(self):
         self.odds("Sapphire Ring", [("to maximum life", 4), ("to fire resistance", 4), ("to maximum mana", 4), ("to cold resistance", 4), ("to lightning resistance", 4)],
                   [("to evasion rating", 1)], "Preserved Collarbone + Omen of Putrefaction", need=3)
+
+    def test_bones(self):
+        life, fire = ("to maximum life", 3), ("to fire resistance", 4)
+        for side in ("", " + Omen of Dextral Necromancy"):
+            self.assertLess(self.odds("Sapphire Ring", [life, fire, ("to cold resistance", 5)], [("to evasion rating", 1), ("to strength", 1)] if not side else
+                                      [("to evasion rating", 1), ("to maximum mana", 1)], "Preserved Collarbone" + side), .07)
+
+    def test_desecrated_only(self):
+        self.odds("Sapphire Ring", [("to maximum life", 3), ("to fire resistance", 4), ("strength and dexterity",)],
+                  [("to evasion rating", 1), ("to maximum mana", 1)], "Preserved Collarbone + Omen of Dextral Necromancy")
 
     def test_whittling(self):
         run = lambda strength, evasion: self.odds("Sapphire Ring", [("to maximum life", 2), ("to chaos resistance", 2)],

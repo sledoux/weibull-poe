@@ -18,6 +18,9 @@ MODELS = {"equal": "every modifier tier an item can get is equally likely",
           "rare tops": "each tier is half as likely as the tier below it",
           "families": "every kind of modifier is equally likely, however many tiers it has"}
 REVEALED = 3       # choices shown for a desecrated modifier
+# How many of them are desecrated-only, where the item has any: a player's count of 563 ring reveals, as cited by
+# exiledesk.com/en/blog/desecration-weights. {0: 1.0} would mean ordinary modifiers only.
+EXCLUSIVE = {1: 0.85, 2: 0.14, 3: 0.01}
 CORRUPTIONS = ("nothing", "reroll", "enchant", "special")  # Vaal Orb; odds unpublished, taken as equal
 
 
@@ -120,17 +123,48 @@ def chance_add_two(item, mods, wanted, **how):
 
 def reveal_odds(item, mods, rank, side=None, floor=0, model="equal", options=REVEALED):
     """{mod: chance to end up with it}, taking the best of `options` different families by rank(mod).
-    Modifiers ranked None are of no use and left out."""
-    p = odds(item, mods, side, floor, model)
-    ranks = {m: rank(m) for m in p}
-    order = sorted((m for m in p if ranks[m] is not None), key=ranks.get, reverse=True)
-    out, before, seen = {}, 0.0, defaultdict(float)
-    for m in order:  # chance that the best option is m = P(none better) - P(none better, nor m)
-        seen[m.side, m.group] += p[m]
-        now = 1 - _none(p, seen, options)
-        out[m] = now - before
-        before = now
-    return out
+    Modifiers ranked None are of no use and left out. mods must include the desecrated-only ones."""
+    out = defaultdict(float)
+    for here, share, ordinary, only in reveal_pools(item, mods, side, floor, model):
+        order = sorted((m for m in [*ordinary, *only] if rank(m) is not None), key=rank, reverse=True)
+        before = 0.0
+        for n, m in enumerate(order):  # chance that the best option is m = P(none better) - P(none better, nor m)
+            now = 1 - reveal_miss(ordinary, only, set(order[:n + 1]), options)
+            out[m] += share * (now - before)
+            before = now
+    return dict(out)
+
+
+def reveal_pools(item, mods, side=None, floor=0, model="equal"):
+    """[(side, chance of it, {ordinary mod: chance}, [desecrated-only mods])]. All options of a reveal are on one side; with
+    both free, the side is taken to come up as it does for an Exalted Orb (not confirmed)."""
+    ordinary = odds(item, [m for m in mods if m.source != "Desecrated"], side, floor, model)
+    taken, out = {a.mod.group for a in item.affixes}, []
+    for s in item.open(side):
+        mine = {m: p for m, p in ordinary.items() if m.side == s}
+        only = [m for m in legal([m for m in mods if m.source == "Desecrated"], item.level, floor) if m.side == s and m.group not in taken]
+        if mine or only: out.append((s, sum(mine.values()), mine, only))
+    total = sum(share for _, share, _, _ in out)
+    return [(s, share / total if total else 1 / len(out), {m: p / share for m, p in mine.items()}, only) for s, share, mine, only in out]
+
+
+def reveal_miss(ordinary, only, hit, options=REVEALED, sure=()):
+    """Chance that no option is in `hit`. ordinary: {option: weight}; only: desecrated-only options, equally likely as nobody
+    knows better; sure: those an Abyss lord's omen takes one of."""
+    total = 0.0
+    wanted = defaultdict(float)
+    for m, w in ordinary.items():
+        if m in hit: wanted[m.side, m.group] += w
+    for n, chance in (EXCLUSIVE if only else {0: 1.0}).items():
+        n = min(n, len(only), options)
+        first = 1.0
+        left, bad, draws = len(only), sum(m in hit for m in only), n
+        if sure and n:
+            first = 1 - sum(m in hit for m in sure) / len(sure)
+            left, draws = left - 1, n - 1
+        for k in range(draws): first *= max(0, left - bad - k) / max(1, left - k)
+        total += chance * first * (_none(ordinary, wanted, options - n) if ordinary else 1.0)
+    return total
 
 
 def _none(p, hit, options):
@@ -266,10 +300,15 @@ def desecrate(item, mods, rng, rank, tier=1, side=None, model="equal"):
     _need(not item.has("desecrated"), "already desecrated")
     if not item.open(side): item = without(item, rng.choice(removable(item, side) or [None]))
     seen, options = item, []
-    for _ in range(REVEALED):
-        p = {m: x for m, x in odds(item, mods, side, FLOORS["bone"][tier], model).items()
-             if (m.side, m.group) not in {(o.side, o.group) for o in options}}
-        if p: options.append(rng.choices(list(p), list(p.values()))[0])
+    pools = reveal_pools(item, mods, side, FLOORS["bone"][tier], model)
+    _need(pools, "nothing to reveal")
+    _, _, ordinary, only = rng.choices(pools, [p[1] for p in pools])[0]
+    count = rng.choices(list(EXCLUSIVE), list(EXCLUSIVE.values()))[0] if only else 0
+    options += rng.sample(only, min(count, len(only)))
+    while len(options) < REVEALED:
+        p = {m: x for m, x in ordinary.items() if m.group not in {o.group for o in options}}
+        if not p: break
+        options.append(rng.choices(list(p), list(p.values()))[0])
     _need(options, "nothing to reveal")
     return replace(seen, affixes=seen.affixes + (Affix(max(options, key=rank), desecrated=True),))
 

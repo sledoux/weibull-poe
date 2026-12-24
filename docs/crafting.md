@@ -80,8 +80,15 @@ Patch 1.0.1 added *Essence of the Sanguar* and *Bloodbound Essence*; whether the
   choose one of three options ([guide][rb]). Confirmed.
 - Jawbone: weapons, quivers. Rib: armour. Collarbone: amulets, rings, belts. Cranium: jewels. Confirmed (same).
 - Gnawed: item level 64 at most. Preserved: no limit. Ancient: modifier level 40 or more. Confirmed (same).
-- Options can be ordinary modifiers as well as the desecrated-only ones. The mix is **unpublished**; Weibull draws from both
-  alike.
+- What the three options are, as the planner and simulator take it (`EXCLUSIVE` and `reveal_pools` in `engine/crafting.py`):
+  - Ordinary modifiers come with their usual weights. At least one option is a desecrated-only modifier if the item can have one
+    on that side: exactly one in 85% of reveals, two in 14%, three in 1%, from a player's count of 563 ring reveals cited by
+    [ExileDesk](https://exiledesk.com/en/blog/desecration-weights/). **Second-hand, rings only**; other items are taken to behave alike.
+  - Which desecrated-only modifier appears is unknown. PoE2DB shows 1 for all of them, a placeholder, so they are taken as equally
+    likely. The same count suggests they are not (rings: Strength and Dexterity 11.8%, Cooldown Recovery Rate 1.2%).
+  - All options are on one side; with both free it comes up as for an Exalted Orb. **Not confirmed.**
+  - `scripts/craft.py --plain-reveals` assumes ordinary modifiers only, as some players report. The search from plain bases in
+    `engine/optimizers/crafting.py` still draws from both kinds alike.
 - With a prefix or suffix omen on a full item, Weibull assumes the modifier removed is on that side. **Not confirmed.**
 - Using craniums on a jewel again and again has a growing chance to destroy it. Confirmed ([PoE2DB][desec]).
 - An Altered Collarbone has a chance of "otherworldly" modifiers; not modelled.

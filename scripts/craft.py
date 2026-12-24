@@ -12,6 +12,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from engine import crafting
 from engine.craft_data import Reader, show
 from engine.free_fixes import Finder
 from engine.market import Market, market
@@ -85,6 +86,7 @@ def link(planner, state, league):
 
 def run(job):
     base, wants, need, prices, plain, only, odds, start, paid, first = job
+    if odds.pop("plain_reveals", False): crafting.EXCLUSIVE = {0: 1.0}
     p = Planner(base, wants, need, prices, base_price=plain, only=only, **odds)
     mine = p.state("RARE", *start) if start else None
     slots = [s for i in range(len(wants)) for full in (False, True) if (s := p.almost(i, full))] if first else []
@@ -97,7 +99,7 @@ def whittled(job, cost):
     base, wants, need, prices, plain, only, odds, start, paid, _ = job
     omen = prices.price("Omen of Whittling")
     if len(wants) > 4 or not omen or cost < 3 * omen or (only and "Omen of Whittling" not in only): return None
-    p = Planner(base, wants, need, prices, base_price=plain, only=only, whittle=True, **odds)
+    p = Planner(base, wants, need, prices, base_price=plain, only=only, whittle=True, **{k: v for k, v in odds.items() if k != "plain_reveals"})
     if not p.split: return None
     mine = p.state("RARE", *start) if start else None
     try: plan = p.solve([mine] if mine else [], (mine, paid) if mine and paid is not None else None)
@@ -117,6 +119,7 @@ def main():
     ap.add_argument("--paid", type=float, help="price of that base, in Divine Orbs"); ap.add_argument("--sell", type=float, help="what the result sells for")
     ap.add_argument("--plain", type=float, default=PLAIN_BASE, help="Exalted Orbs per plain base, including what your time is worth")
     ap.add_argument("--only", action="append", help="allow only these materials, e.g. \"Chaos Orb\"; \"base\" for new plain bases")
+    ap.add_argument("--plain-reveals", action="store_true", help="assume bones offer ordinary modifiers only, never a sure desecrated-only one")
     ap.add_argument("--league"); ap.add_argument("--build"); ap.add_argument("--bases", type=int, default=6)
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -133,6 +136,9 @@ def main():
     if None in have: sys.exit("--have must be one of the wanted modifiers")
     models = [("PoE2DB's community estimates", dict(weights=listed))] if listed else []
     models += [("every tier equally likely", dict(model="equal")), ("high tiers rarer", dict(model="rare tops"))]
+    if a.plain_reveals:
+        crafting.EXCLUSIVE = {0: 1.0}  # here, and in the processes that do the work
+        for _, how in models: how["plain_reveals"] = True
     if len(wants) >= 5: models = models[:1]  # each of these takes about a minute
     start = (tuple((i, FRACTURED if k == 0 and a.fractured else PLAIN) for k, i in enumerate(have)), tuple(a.junk)) if have else None
     jobs = [(base, wants, a.need, prices, a.plain, a.only, m[1], start, a.paid * divine if a.paid is not None else None, m is models[0]) for m in models]
