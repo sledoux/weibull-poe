@@ -15,9 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from engine.craft_data import Reader, show
 from engine.free_fixes import Finder
 from engine.market import Market, market
-from engine.planner import FRACTURED, JUNK, LOW, PLAIN, PLAIN_BASE, Planner, TooLarge, Want
+from engine.planner import FRACTURED, JUNK, LOW, PLAIN, PLAIN_BASE, VIALS, Planner, TooLarge, Want
 from engine.trade_links import url
-from engine.weights import weights
+from engine.weights import alloys, weights
 
 
 def words(text): return re.findall(r"[a-z]+", text.lower())
@@ -26,7 +26,7 @@ def words(text): return re.findall(r"[a-z]+", text.lower())
 def find(base, asked, must):
     text, _, tiers = asked.partition("@")
     def fits(m): return all(any(x.startswith(w.rstrip("s")) for x in words(show(m))) for w in words(text))
-    found = [m for m in base.mods["Item"] + base.mods["Desecrated"] if m.level <= base.item.level and fits(m)]
+    found = [m for m in every(base) if m.level <= base.item.level and fits(m)]
     groups = {}
     for m in found: groups.setdefault((m.side, m.group), []).append(m)
     if len(groups) > 1:  # prefer the modifier that says little else
@@ -40,9 +40,13 @@ def find(base, asked, must):
     return Want(tuple(m for m in family if m.level in levels), must)
 
 
+def every(base):
+    return base.mods["Item"] + base.mods["Desecrated"] + base.mods["Bloodmarked"] + [m for _, m in base.emotions if m.source == "Alloy"]
+
+
 def _families(base):
     out = {}
-    for m in base.mods["Item"] + base.mods["Desecrated"]:
+    for m in every(base):
         if m.level <= base.item.level: out.setdefault((m.side, m.group), []).append(m)
     return out
 
@@ -83,8 +87,22 @@ def run(job):
     base, wants, need, prices, plain, only, odds, start, paid, first = job
     p = Planner(base, wants, need, prices, base_price=plain, only=only, **odds)
     mine = p.state("RARE", *start) if start else None
-    plan = p.solve((bases(p) if first and len(wants) < 5 else []) + ([mine] if mine else []), (mine, paid) if mine and paid is not None else None)
+    slots = [s for i in range(len(wants)) for full in (False, True) if (s := p.almost(i, full))] if first else []
+    plan = p.solve(slots + (bases(p) if first and len(wants) < 5 else []) + ([mine] if mine else []), (mine, paid) if mine and paid is not None else None)
     return p, plan, mine
+
+
+def whittled(job, cost):
+    """The same with Omen of Whittling, or None if it does not help. Worth a look only when a craft costs several omens."""
+    base, wants, need, prices, plain, only, odds, start, paid, _ = job
+    omen = prices.price("Omen of Whittling")
+    if len(wants) > 4 or not omen or cost < 3 * omen or (only and "Omen of Whittling" not in only): return None
+    p = Planner(base, wants, need, prices, base_price=plain, only=only, whittle=True, **odds)
+    if not p.split: return None
+    mine = p.state("RARE", *start) if start else None
+    try: plan = p.solve([mine] if mine else [], (mine, paid) if mine and paid is not None else None)
+    except TooLarge: return None
+    return (p, plan, mine) if plan.values[mine or plan.start] < cost * .98 else None
 
 
 def main():
@@ -108,6 +126,7 @@ def main():
     path = a.build or next(iter(sorted(Path(__file__).resolve().parent.parent.glob("builds/*.xml"))), None) or sys.exit("Needs --build")
     base = Reader(Finder(Path(path).read_bytes(), "balanced", None, None)).read("x", f"Rarity: NORMAL\n{a.base}\nItem Level: {a.ilvl}\nImplicits: 0")
     if not base: sys.exit(f"Path of Building does not know the base {a.base}")
+    base.emotions += alloys(base.info)
     wants = [find(base, w, True) for w in a.want] + [find(base, w, False) for w in a.maybe]
     listed, known = weights(base.info, base.mods["Item"] + base.mods["Desecrated"])
     have = [next((i for i, w in enumerate(wants) if set(w.mods) & set(find(base, h, True).mods)), None) for h in a.have]
@@ -121,6 +140,7 @@ def main():
         with ProcessPoolExecutor(3) as pool: results = list(pool.map(run, jobs))
     except (TooLarge, ValueError) as e: sys.exit(str(e))
     p, plan, mine = results[0]
+    better = whittled(jobs[0], plan.values[mine or plan.start])
     print(f"{prices.basis()}: 1 divine = {divine:.0f} ex")
     print(f"Odds: {models[0][0]}" + (f" ({known:.0%} of this base's modifiers; the rest get a middle weight)" if listed else "; PoE2DB has no weights for this base"))
     print(f"\n=== Goal: {a.base}, item level {a.ilvl}, " + (f"{p.need} of:" if p.need < len(wants) else "all of:"))
@@ -129,8 +149,14 @@ def main():
     if not p.converged: print("\nWarning: the calculation did not settle, so these numbers are rough.")
     middle = plan.values[start]
     costs, used, visits = p.play(plan, start)
+    if better:
+        q, other, s = better
+        costs, used, visits = q.play(other, s)
+        middle, start = other.values[s or other.start], s or other.start
     others = [r[1].values[r[2] or r[1].start] for r in results]
-    print(f"\n=== Cheapest way from {p.describe(start)} ===")
+    if better: others[0] = middle
+    said = (better or results[0])[0].describe
+    print(f"\n=== Cheapest way from {said(start)} ===")
     if mine is None: print(f"(a plain base, taken as {a.plain:g} ex; change it with --plain)")
     print(f"Crafting cost per finished item: {div(middle)} on average" + (f" ({div(min(others))} to {div(max(others))} under other odds)." if max(others) > min(others) * 1.001 else "."))
     if len(costs) >= 200:
@@ -140,7 +166,7 @@ def main():
         gain = a.sell * divine - middle - (a.paid or 0) * divine
         print(f"Sold at {a.sell:g} div: {'profit' if gain >= 0 else 'LOSS'} of {div(abs(gain))} per item on average, before unsold ones.")
     print("\nWhat to do in each case (most used first):")
-    for s, act, n in sorted(visits, key=lambda v: -v[2])[:12]: print(f"  {n:6.1f}x  {p.describe(s)}\n           -> {act}")
+    for s, act, n in sorted(visits, key=lambda v: -v[2])[:12]: print(f"  {n:6.1f}x  {said(s)}\n           -> {act}")
     print("\nMaterials per finished item, on average:")
     for name, n in sorted(used.items(), key=lambda kv: -kv[1])[:14]: print(f"  {n:7.1f}  {name}")
     print(f"\n=== Bases worth buying: pay less than this and it beats starting from a plain one ===")
@@ -154,7 +180,32 @@ def main():
         print(f"  up to {div(worth)}: {p.describe(s)}\n     then {div(plan.values[s])} of crafting, starting with: {plan.policy[s][0]}\n     {link(p, s, prices.league)}")
         if len(shown) >= a.bases: break
     if p.missing: print("\nNot considered, no price: " + ", ".join(sorted(p.missing)))
-    print("\nNot considered: Omen of Whittling, Bloodvials, alloys, corruption. Odds are estimates; nobody publishes the real ones.")
+    listed_ = p.share(0, True)[0]
+    hard = min(range(len(wants)), key=lambda i: listed_.get(i, 0) or 1e9)
+    for full, title in ((False, "one free slot left"), (True, "a useless modifier in the way")):
+        state = p.almost(hard, full)
+        worth = max(0.0, fresh + p.base_price - plan.values[state]) if state in plan.values else 0.0
+        rows = p.slot(hard, full, worth)
+        if not rows: continue
+        print(f"\n=== Last modifier ({wants[hard].name}), {title} ===")
+        print(f"The item is worth about {div(worth)} at that point; the last column counts it as lost on a miss.")
+        print("       cost   chance  loses a good one  per success")
+        for cost, hit, loses, name, each in rows[:8]:
+            print(f"  {div(cost):>9}  {hit:6.1%}  {loses:15.1%}  {div(each):>11}  {name}")
+        bones = [r for r in rows if r[3].startswith("Preserved") and "+" not in r[3]]
+        orbs = [r for r in rows if r[3] in ("Exalted Orb", "Greater Exalted Orb")]
+        if not full and bones and orbs:
+            b = bones[0]
+            need = max((b[0] / b[1] - o[0] / o[1]) / (1 / o[1] - 1 / b[1]) if b[1] > o[1] else float("inf") for o in orbs)
+            print("  -> " + ("An exalt is better here: the bone's chance is no higher." if need == float("inf") else
+                             f"{b[3]} beats exalting once the item is worth more than {div(max(0, need))}."))
+    pool = [m for m in p.blood if m.level <= a.ilvl]
+    if pool:
+        print("\n=== Last-ditch finish: a Bloodvial on a useless suffix (never on an item with a fractured modifier) ===")
+        for tag, vial in VIALS.items():
+            mine = [m for m in pool if tag in m.tags]
+            if mine and prices.price(vial): print(f"  {vial}, {div(prices.price(vial))}: 1 in {len(mine)} each of\n    " + "\n    ".join(show(m) for m in mine))
+    print("\nNot considered: Vaal Orbs, sanctifying, fluxes, Altered Collarbones, Homogenising and Catalysing omens. Odds are estimates; nobody publishes the real ones.")
 
 
 if __name__ == "__main__":

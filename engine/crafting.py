@@ -274,6 +274,17 @@ def desecrate(item, mods, rng, rank, tier=1, side=None, model="equal"):
     return replace(seen, affixes=seen.affixes + (Affix(max(options, key=rank), desecrated=True),))
 
 
+def putrefy(item, mods, rng, rank, tier=1, model="equal"):
+    """Bone with an Omen of Putrefaction: every place not taken by a fractured modifier gets a choice of three; corrupts."""
+    _usable(item); _need(item.rarity == "RARE", "needs a Rare item")
+    item = replace(item, affixes=tuple(a for a in item.affixes if a.fractured))
+    for side in SIDES:
+        while item.open(side):
+            item = desecrate(item, mods, rng, rank, tier, side, model)
+            item = replace(item, affixes=tuple(replace(a, desecrated=False) for a in item.affixes))
+    return replace(item, corrupted=True)
+
+
 def fracture(item, rng):
     _usable(item); _need(item.rarity == "RARE" and not item.has("fractured"), "needs a Rare item without a fracture")
     pool = [a for a in item.affixes if not a.desecrated]
@@ -282,10 +293,16 @@ def fracture(item, rng):
     return replace(item, affixes=tuple(replace(a, fractured=True) if a is hit else a for a in item.affixes))
 
 
-def reforge(item, marked, mods, rng, tier=1, **how):
-    """Forgemark the chosen modifiers, then reforge: each becomes a random Fractured one of the same side."""
+def reforge(item, marked, mods, rng, tier=1, bloody=None, blood=(), **how):
+    """Forgemark the chosen modifiers, then reforge: each becomes a random Fractured one of the same side.
+    bloody: the one suffix with a Bloodmark instead, which becomes one of `blood`."""
     _usable(item); _need(not item.has("fractured"), "fractured items cannot be marked")
-    _need(marked and not any(a.desecrated for a in marked), "desecrated modifiers cannot be marked")
+    _need(marked or bloody, "nothing is marked")
+    _need(not any(a.desecrated for a in [*marked, *([bloody] if bloody else [])]), "desecrated modifiers cannot be marked")
+    if bloody:
+        _need(bloody.mod.side == "Suffix", "Bloodmarks take the place of a suffix")
+        item = without(item, bloody)
+        item = replace(item, affixes=item.affixes + (Affix(rng.choice([m for m in blood if m.level <= item.level]), fractured=True),))
     _need(tier or item.level <= 64, "plain Forgemarks stop at item level 64")
     item = without(item, *marked)
     for a in marked: item = add(item, mods, rng, side=a.mod.side, floor=FLOORS["forgemark"][tier], fractured=True, **how)

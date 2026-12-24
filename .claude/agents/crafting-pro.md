@@ -14,7 +14,10 @@ You find the crafts with the best odds for the money. Numbers come from the plan
    `--need`, looser tiers with `@N`) and bases (`--have`, `--fractured`, `--junk`, `--paid`). `--only` prices a guide's
    exact method. Runs with five or six modifiers take about a minute; run independent ones at the same time.
    Use `--plain` for what a plain base really costs, including the bother of buying hundreds of them.
-4. Rules and what is not confirmed about them: `docs/crafting.md`. Finished crafts the player reported: `scripts/craft_log.py`.
+4. Use the "Last modifier" tables to decide between exalting, a bone, rerolling its options (Abyssal Echoes), hides and
+   vials: the choice of three pays once the item is worth more than the amount shown. The vial finish comes last, on an
+   item with no fractured modifier; read its list of results to the player, since most builds want few of them.
+5. Rules and what is not confirmed about them: `docs/crafting.md`. Finished crafts the player reported: `scripts/craft_log.py`.
 
 Answer with: the base to buy and the most to pay for it, the trade link, the steps in order with what to do on a miss,
 average cost, the cost in a bad run (1 in 10), and profit if a sale price is known. Always say:

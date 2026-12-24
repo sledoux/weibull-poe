@@ -7,6 +7,8 @@ on disk for a week; nothing from them is part of this repository.
 import html, json, os, re, time, urllib.request
 from pathlib import Path
 
+from .crafting import Mod
+
 URL = "https://poe2db.tw/us/"
 AGENT = "poe2-mod-reader/1.0"
 FOLDER = Path(__file__).resolve().parent.parent / "cache"
@@ -84,3 +86,35 @@ def weights(info, mods, folder=FOLDER, get=fetch):
     if not found: return {}, 0.0
     middle = sorted(found.values())[len(found) // 2]
     return {m: found.get(m, middle) for m in mods}, sum(m in found for m in ordinary) / max(1, len(ordinary))
+
+
+ALLOYS = ("Runic Alloy", "Adaptive Alloy", "Protective Alloy", "Expansive Alloy", "Swift Alloy", "Cyclonic Alloy", "Prismatic Alloy",
+          "Mystic Alloy", "Sovereign Alloy", "Celestial Alloy", "Transcendent Alloy", "The Runebinder's Alloy", "The Runefather's Alloy")
+CLASSES = {"Focus": "Foci", "Staff": "Staves", "Warstaff": "Quarterstaves"}
+
+
+def read_alloy(text):
+    """[[item class, side, level, lines]] from an alloy's page."""
+    out = []
+    for row in re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td><td>(Prefix|Suffix)</td><td>(\d+)</td></tr>", text, re.S):
+        plain = lambda t: html.unescape(re.sub(r"<[^>]+>", "", t)).replace("\u2014", "-").strip()
+        out.append([plain(row[0]), row[2], int(row[3]), [plain(l) for l in re.split(r"<br\s*/?>", row[1])]])
+    return out
+
+
+def alloys(info, folder=FOLDER, get=fetch):
+    """[(alloy, Mod)] that can go on this base, as PoE2DB lists them; Path of Building does not."""
+    path = Path(folder) / "alloys.json"
+    known = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    if set(known) != set(ALLOYS):
+        for name in ALLOYS:
+            if name in known: continue
+            try: known[name] = read_alloy(get(name.replace(" ", "_").replace("'", "%27")))
+            except OSError: continue
+            time.sleep(0.5)
+        path.parent.mkdir(exist_ok=True); path.write_text(json.dumps(known), "utf-8")
+    if info["type"] == "Jewel": return []
+    kind = CLASSES.get(info["type"], info["type"])
+    names = {kind.lower(), kind.lower() + "s", PAGES.get(info["type"], kind).replace("_", " ").lower()}
+    return [(name, Mod(f"{name}: {' / '.join(lines)}", side, f"{name} {side}", level, tuple(lines), source="Alloy"))
+            for name, rows in known.items() for cls, side, level, lines in rows if cls.lower() in names]

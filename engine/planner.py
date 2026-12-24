@@ -5,9 +5,10 @@ useless ones sit on each side. Every orb, omen, essence, bone, fracture and refo
 the cheapest plan is a shortest path problem with known odds: solved exactly, for the odds assumed in crafting.py.
 Failed items are either repaired or replaced by a new base, whichever is cheaper, and that is part of the cost.
 
-Simplified: useless modifiers are alike (each takes an average share of the pool), and with five or more wanted
-modifiers a too low tier counts as any useless one, which makes the cost look slightly too good. Not considered: Omen of Whittling,
-Homogenising omens, Bloodvials, alloys, corruption, sanctifying. A cheaper way using those may exist.
+Simplified: useless modifiers are alike (each takes an average share of the pool), and with four or more wanted
+modifiers (or Whittling) a too low tier counts as any useless one, which can shift the cost by up to about a tenth. Not considered, because
+their odds are unknown or nothing has a price: Homogenising and Catalysing omens, Altered Collarbones, fluxes, Vaal Orbs,
+sanctifying. Omen of Whittling only when asked for; of several low-level modifiers any is taken to be the lowest.
 """
 import random
 from collections import Counter, defaultdict
@@ -21,7 +22,8 @@ SIDES = ("Prefix", "Suffix")
 SIDE_OMEN = {"Prefix": "Sinistral", "Suffix": "Dextral"}
 PLAIN, FRACTURED, CRAFTED, DESECRATED = range(4)
 FLAG = ("", " (fractured)", " (crafted)", " (desecrated)")
-LOW, JUNK = 100, 200     # codes: i = wanted modifier i, LOW + i = its family at too low a tier, JUNK + side = useless
+LOW, JUNK = 100, 200     # codes: i = wanted modifier i, LOW + i = its family at too low a tier, JUNK + side = useless,
+WEAK = 2                 # JUNK + WEAK + side = useless and of a lower level than anything wanted: what Whittling removes
 SWAPS = ("Perfect Essence", "Essence of Hysteria", "Essence of Delirium", "Essence of Horror", "Essence of Insanity", "Essence of the Abyss")
 BONES = {"weapon": "Jawbone", "Quiver": "Jawbone", "armour": "Rib", "Amulet": "Collarbone", "Ring": "Collarbone",
          "Belt": "Collarbone", "Jewel": "Cranium"}
@@ -29,6 +31,10 @@ MARKS = {"weapon": ("Crimson Iron", "Sanguine Iron", "Sovereign Iron"), "armour"
          "jewellery": ("Vermilion Gold", "Auric Gold", "Eternal Gold"), "Jewel": (None, "Raw Bloodstone", None)}
 MARKS |= {"Quiver": MARKS["weapon"], "Belt": MARKS["armour"], "Ring": MARKS["jewellery"], "Amulet": MARKS["jewellery"]}
 AGAIN = "Give up and buy the base again"
+VIALS = {"conquerors_karui_mod": "Bloodvial of Komaki", "conquerors_ezomyte_mod": "Bloodvial of Eldra",
+         "conquerors_maraketh_mod": "Bloodvial of Rithva", "conquerors_vampire_mod": "Bloodvial of Sevira"}
+LORDS = {"ulaman_mod": "Omen of the Sovereign", "amanamu_mod": "Omen of the Liege", "kurgal_mod": "Omen of the Blackblooded"}
+CASTER = ("Sceptre", "Wand", "Staff")  # weapons without damage of their own
 PLAIN_BASE = 2.0         # Exalted Orbs allowed for a plain base; no source of prices
 MOST_STATES = 60000
 
@@ -126,12 +132,16 @@ class TooLarge(ValueError):
 
 
 class Planner:
-    def __init__(self, base, wants, need=None, market=None, model="equal", base_price=PLAIN_BASE, weights=None, only=None):
+    def __init__(self, base, wants, need=None, market=None, model="equal", base_price=PLAIN_BASE, weights=None, only=None, whittle=False):
         """base: a craft_data.Worn of the plain base. need: how many of `wants` are enough (all by default).
         weights: {Mod: weight} as weights.weights gives; it replaces `model`.
-        only: names of the materials that may be used ("base" for new plain bases); everything by default."""
+        only: names of the materials that may be used ("base" for new plain bases); everything by default.
+        whittle: also consider Omen of Whittling, which needs the level of useless modifiers and so many more states."""
         self.base, self.wants, self.market, self.model, self.base_price = base, list(wants), market, model, base_price
-        self.listed, self.only, self.merge = weights, only, len(self.wants) >= 5
+        self.listed, self.only, self.merge = weights, only, len(self.wants) >= 4 or whittle
+        self.blood = base.mods.get("Bloodmarked", [])
+        self.weakest = min(m.level for w in self.wants for m in w.mods)
+        self.split = whittle and self.weakest > 1 and self.may("Omen of Whittling")
         self.need = len(self.wants) if need is None else need
         self.level, self.info = base.item.level, base.info
         self.limit = 2 if base.item.jewel else 3
@@ -142,6 +152,16 @@ class Planner:
             if sum(w.side == side and w.must for w in self.wants) > self.limit: raise ValueError(f"more than {self.limit} {side.lower()}es wanted")
         self.shares, self.adds, self.reveals, self.missing = {}, {}, {}, set()
 
+    def may(self, *names):
+        return all(self.market.price(n) is not None and (not self.only or n in self.only) for n in names)
+
+    def code(self, mod):
+        """What a modifier means for this goal."""
+        if mod in self.good: return self.good[mod]
+        i = self.by_group.get((mod.side, mod.group))
+        if i is not None and not self.merge: return LOW + i
+        return JUNK + SIDES.index(mod.side) + (WEAK if self.split and mod.level < self.weakest else 0)
+
     # -- states: (rarity, ((code, flag), ...)) --
 
     def state(self, rarity="NORMAL", have=(), junk=(0, 0)):
@@ -149,16 +169,16 @@ class Planner:
         return rarity, tuple(sorted(list(have) + [(JUNK, PLAIN)] * junk[0] + [(JUNK + 1, PLAIN)] * junk[1]))
 
     def side(self, code):
-        return code - JUNK if code >= JUNK else SIDES.index(self.wants[code % LOW].side)
+        return (code - JUNK) % 2 if code >= JUNK else SIDES.index(self.wants[code % LOW].side)
 
     def room(self, state):
-        most = {"NORMAL": 0, "MAGIC": 1, "RARE": self.limit}[state[0]]
+        most = {"NORMAL": 0, "MAGIC": 1, "RARE": self.limit, "CORRUPTED": 0}[state[0]]
         full = Counter(self.side(c) for c, _ in state[1])
         return [i for i in (0, 1) if full[i] < most]
 
     def done(self, state):
         have = {c for c, _ in state[1] if c < LOW}
-        return state[0] == "RARE" and len(have) >= self.need and all(i in have for i, w in enumerate(self.wants) if w.must)
+        return state[0] in ("RARE", "CORRUPTED") and len(have) >= self.need and all(i in have for i, w in enumerate(self.wants) if w.must)
 
     # -- odds --
 
@@ -168,11 +188,11 @@ class Planner:
         if key not in self.shares:
             mods = self.cursed if cursed else self.pool
             weight = self.listed or family_weights([m for m in mods if m.level <= self.level], self.model)
-            codes, families, total = Counter(), [set(), set()], [0.0, 0.0]
+            codes, families, total = Counter(), [set(), set()], Counter()
             for m in legal(mods, self.level, floor):
-                i, side = self.by_group.get((m.side, m.group)), SIDES.index(m.side)
-                if i is not None and (m in self.good or not self.merge): codes[i if m in self.good else LOW + i] += weight[m]
-                else: families[side].add(m.group); total[side] += weight[m]
+                c = self.code(m)
+                if c < JUNK: codes[c] += weight[m]
+                else: families[self.side(c)].add(m.group); total[c] += weight[m]
             self.shares[key] = codes, [len(f) for f in families], total
         return self.shares[key]
 
@@ -183,8 +203,9 @@ class Planner:
         for s in self.room(state) if side is None else [side] if side in self.room(state) else []:
             for c, w in codes.items():
                 if self.side(c) == s and c % LOW not in taken: out[c] = w
-            junk = sum(c == JUNK + s for c, _ in state[1])
-            if families[s] > junk: out[JUNK + s] = total[s] * (1 - junk / families[s])
+            junk = sum(c >= JUNK and self.side(c) == s for c, _ in state[1])
+            for c, w in total.items():
+                if self.side(c) == s and families[s] > junk: out[c] = w * (1 - junk / families[s])
         return out
 
     def add(self, state, side=None, floor=0, flag=PLAIN):
@@ -218,22 +239,27 @@ class Planner:
         rest = list(state[1]); rest.remove(affix)
         return state[0], tuple(rest)
 
-    def reveal(self, state, side, floor, echoes):
-        """Best of three modifiers: the hardest wanted one to get; otherwise a useless one."""
+    def reveal(self, state, side, floor, echoes, lord=None):
+        """Best of three modifiers: the hardest wanted one to get; otherwise a useless one.
+        lord: tag of the Abyss lord one of the three is certain to come from."""
         rest = self.weights(state, side, floor, cursed=True)
-        key = tuple(sorted(rest.items())), floor, echoes
+        key = tuple(sorted(rest.items())), floor, echoes, lord
         if key not in self.reveals:
             families = self.share(floor, True)[1]
             pool, total = {}, sum(rest.values())
+            sure = [m for m in legal(self.cursed, self.level, floor) if lord in m.tags and self.side(self.code(m)) in ((0, 1) if side is None else (side,))
+                    and self.side(self.code(m)) in self.room(state) and (self.code(m) >= LOW or self.code(m) in rest)] if lord else []
             for c, w in rest.items():        # useless ones as so many equal families
                 if c < JUNK: pool[_Option(c, SIDES[self.side(c)], c % LOW)] = w / total
                 else:
-                    n = max(1, families[c - JUNK])
-                    for k in range(n): pool[_Option(c, SIDES[c - JUNK], ("junk", k))] = w / n / total
+                    n = max(1, families[self.side(c)])
+                    for k in range(n): pool[_Option(c, SIDES[self.side(c)], ("junk", c, k))] = w / n / total
             out, before, seen = {}, 0.0, {}
             for o in sorted((o for o in pool if o.code < LOW), key=pool.get):
                 seen[o.side, o.group] = pool[o]
-                now = 1 - _none(pool, seen, REVEALED)
+                miss = _none(pool, seen, REVEALED - bool(sure))
+                if sure: miss *= 1 - sum(self.code(m) in {x.code for x in pool if (x.side, x.group) in seen and x.code < LOW} for m in sure) / len(sure)
+                now = 1 - miss
                 out[o.code], before = now - before, now
             if echoes: out = {c: p * (2 - before) for c, p in out.items()}
             left, junk = 1 - sum(out.values()), {c: w for c, w in rest.items() if c >= LOW}
@@ -247,7 +273,9 @@ class Planner:
 
     def kind(self, table):
         t = self.info["type"]
-        return table.get(t) or table["weapon" if self.info["weapon"] else "armour"] if t in table or self.info["weapon"] or self.info["armour"] else None
+        if t in table: return table[t]
+        if self.info["weapon"] or t in CASTER: return table["weapon"]
+        return table["armour"] if self.info["armour"] else None
 
     def moves(self, state):
         """[(name, {material: count}, {state: chance})]"""
@@ -303,6 +331,11 @@ class Planner:
             for s in (0, 1):
                 omen = f"Omen of {SIDE_OMEN[SIDES[s]]} Erasure"
                 move(f"{name} + {omen}", {name: 1, omen: 1}, self.then(self.remove(state, s), step))
+            if self.split:
+                weak = [a for a in affixes if a[1] != FRACTURED and a[0] >= JUNK + WEAK]
+                out_ = Counter()
+                for a in weak: out_[self.without(state, a)] += 1 / len(weak)
+                move(f"{name} + Omen of Whittling", {name: 1, "Omen of Whittling": 1}, self.then(dict(out_), step))
         tiers("exalt", "Exalted Orb", exalt)
         tiers("chaos", "Chaos Orb", chaos)
         bone = self.kind(BONES)
@@ -314,8 +347,18 @@ class Planner:
                     omen = {} if s is None else {f"Omen of {SIDE_OMEN[SIDES[s]]} Necromancy": 1}
                     opened = {state: 1.0} if (s in self.room(state) if s is not None else self.room(state)) else self.remove(state, s)
                     for echo in ({}, {"Omen of Abyssal Echoes": 1}):
-                        move(" + ".join([name, *omen, *echo]), {name: 1} | omen | echo,
-                             self.then(opened, lambda x: self.reveal(x, s, FLOORS["bone"][t], bool(echo))))
+                        for tag in [None, *self.lords()]:
+                            lord = {LORDS[tag]: 1} if tag else {}
+                            move(" + ".join([name, *omen, *lord, *echo]), {name: 1} | omen | lord | echo,
+                                 self.then(opened, lambda x: self.reveal(x, s, FLOORS["bone"][t], bool(echo), tag)))
+                omen = "Omen of Putrefaction"     # everything but a fractured modifier becomes a choice of three
+                odds = {(state[0], tuple(a for a in affixes if a[1] == FRACTURED)): 1.0}
+                for s in (0, 1):
+                    for _ in range(self.limit - sum(self.side(c) == s for c, f in affixes if f == FRACTURED)):
+                        odds = self.then(odds, lambda x: self.reveal(x, s, FLOORS["bone"][t], False))
+                ends = Counter()                   # corrupted: finished or worthless
+                for x, q in (odds or {}).items(): ends[("CORRUPTED", x[1] if self.done(x) else ())] += q
+                move(f"{name} + {omen}", {name: 1, omen: 1}, dict(ends))
         if FRACTURED not in flags:
             pool = [a for a in affixes if a[1] != DESECRATED]
             if len(pool) >= 4:
@@ -325,6 +368,25 @@ class Planner:
                     odds[s[0], tuple(sorted(s[1] + ((a[0], FRACTURED),)))] += 1 / len(pool)
                 move("Fracturing Orb", {"Fracturing Orb": 1}, dict(odds))
             marks, junk = self.kind(MARKS), [a for a in affixes if a[0] >= LOW and a[1] != DESECRATED]
+            suffix = next((a for a in junk if self.side(a[0]) == 1), None)
+            for tag, vial in VIALS.items():       # one Bloodmark, reforged together with any Forgemarks
+                pool = [m for m in self.blood if tag in m.tags and m.level <= self.level]
+                if not suffix or not any(m in self.good for m in pool): continue
+                rest = list(junk); rest.remove(suffix)
+                for t, name in enumerate([None, *(marks or ())]):
+                    if t and (not name or not rest or (t == 1 and self.level > 64)): continue
+                    after = state
+                    for a in [suffix] + (rest if t else []): after = self.without(after, a)
+                    odds = Counter()
+                    for m in pool:
+                        c = self.code(m)
+                        if c < LOW and any(x == c for x, _ in after[1]): c = JUNK + 1
+                        odds[after[0], tuple(sorted(after[1] + ((c, FRACTURED),)))] += 1 / len(pool)
+                    odds = dict(odds)
+                    for a in rest if t else []:
+                        odds = self.then(odds, lambda s: self.add(s, self.side(a[0]), FLOORS["forgemark"][t - 1], FRACTURED))
+                    move(f"{vial} on a useless suffix" + (f" and {name} on the other useless modifiers" if t else "") + ", then reforge",
+                         {vial: 1} | ({name: len(rest)} if t else {}), odds)
             for t, name in enumerate(marks or ()):
                 if not name or not junk or (t == 0 and self.level > 64): continue
                 for marked in {tuple(junk), *(tuple(a for a in junk if self.side(a[0]) == s) for s in (0, 1))} - {()}:
@@ -336,6 +398,29 @@ class Planner:
                     where = "" if len(marked) == len(junk) else f" {SIDES[self.side(marked[0][0])].lower()}"
                     move(f"{name} on every useless{where} modifier, then reforge", {name: len(marked)}, odds)
         return out
+
+    def lords(self):
+        """Abyss lords with a wanted modifier, where their omens work."""
+        if not self.info["weapon"] and self.info["type"] not in (*CASTER, "Ring", "Amulet", "Belt"): return []
+        return [t for t in LORDS if any(t in m.tags for m in self.good)]
+
+    def almost(self, i, full):
+        """The Rare with every wanted modifier but i, useless ones elsewhere, and one place free unless full. None if impossible."""
+        mine, have = self.side(i), [(k, PLAIN) for k in range(len(self.wants)) if k != i]
+        junk = [self.limit - sum(self.side(c) == s for c, _ in have) - (s == mine and not full) for s in (0, 1)]
+        return self.state("RARE", have, junk) if min(junk) >= 0 else None
+
+    def slot(self, i, full, worth=0.0):
+        """All ways to get wanted modifier i when everything else is there: (cost, chance to get it, chance to lose
+        something wanted, method, cost per hit if every miss wastes an item of this worth), best first."""
+        state, have, out = self.almost(i, full), [(k, PLAIN) for k in range(len(self.wants)) if k != i], []
+        for name, uses, outcomes in self.moves(state) if state else []:
+            cost = self.price(uses)
+            codes = [({c for c, _ in s[1]}, p) for s, p in outcomes.items()]
+            hit = sum(p for c, p in codes if i in c and all(k in c for k, _ in have))
+            if cost is not None and hit > 0: out.append((cost, hit, sum(p for c, p in codes if any(k not in c for k, _ in have)), name,
+                                                    (cost + worth * (1 - hit)) / hit))
+        return sorted(out, key=lambda x: x[4])
 
     def sure(self, rarity):
         """Essences and emotions that give a wanted modifier: (name, Mod)."""
@@ -432,7 +517,7 @@ class Planner:
         have = [self.wants[c].name + FLAG[f] for c, f in affixes if c < LOW]
         low = [self.wants[c - LOW].name.split(" / ")[0] + " but too low" + FLAG[f] for c, f in affixes if LOW <= c < JUNK]
         junk = Counter((c, f) for c, f in affixes if c >= JUNK)
-        rest = [f"{n} useless {SIDES[c - JUNK].lower()}{'es' if n > 1 else ''}{FLAG[f]}" for (c, f), n in junk.items()]
+        rest = [f"{n} useless {'low-level ' if c >= JUNK + WEAK else ''}{SIDES[self.side(c)].lower()}{'es' if n > 1 else ''}{FLAG[f]}" for (c, f), n in junk.items()]
         return f"{rarity.capitalize()}: " + ("; ".join(have + low + rest) or "no modifiers")
 
     def play(self, plan, start=None, runs=2000, steps=400000, seed=1):

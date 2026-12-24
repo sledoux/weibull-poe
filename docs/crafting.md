@@ -67,7 +67,7 @@ A minimum modifier level does not shut out families whose best tier is below it:
 | Lesser, normal, Greater essence | Magic to Rare with a certain modifier | Magic | none | Confirmed ([guide][mythras], [guide][rb]) |
 | Perfect essence; Hysteria, Delirium, Horror, Insanity, Abyss, Breach | Removes a random modifier, adds a certain one | Rare | **may remove a good one** | Confirmed (same) |
 | Essence of the Breach | As above; +20% maximum quality on a ring or amulet, now a *Fractured* modifier | Rare | also ends Forgemarking | Confirmed ([guide][mythras], [guide][opiest]) |
-| Alloys (13) | As a Perfect essence, with their own modifiers | Rare | **may remove a good one** | Confirmed ([PoE2DB][db]). PoB does not link them to modifiers, so Weibull leaves them out |
+| Alloys (13) | As a Perfect essence, with their own modifiers | Rare | **may remove a good one** | Confirmed ([PoE2DB][db]). PoB does not link them to modifiers; the planner reads them from PoE2DB |
 | Liquid Emotions | The same for Rare jewels. Three of them also anoint an amulet | Rare jewel | **may remove a good one** | Confirmed ([guide][mythras], [guide][rb]) |
 | Fluxes | Turn one elemental resistance into another, or into chaos | | loses that resistance | One source ([guide][mythras]); not modelled |
 
@@ -104,6 +104,10 @@ Patch 1.0.1 added *Essence of the Sanguar* and *Bloodbound Essence*; whether the
 | Jewel | | Raw Bloodstone (minimum level not confirmed; sources differ on whether it is Greater or plain) | | |
 
 An Upgrading mark raises the chosen modifier by one tier. It only suits the campaign, so Weibull does not propose it.
+
+A **Bloodvial** puts a Bloodmark on a suffix. It behaves like a Forgemark ([PoE2DB](https://poe2db.tw/us/Bloodmarks)), so it is reforged together
+with any Forgemarks, only one fits on an item, and none can go on an item that already has a Fractured modifier. A vial
+finish therefore rules out fracturing or reforging earlier, and needs a useless suffix that is not desecrated.
 
 **Bloodvials** replace a chosen *suffix* with a Bloodmarked one, once per item: Komaki (weapons, quivers), Eldra (armour, belts),
 Rithva (amulets, rings), Sevira (amulets, belts; its item text also mentions rings). Confirmed ([PoE2DB][eldra],
@@ -147,6 +151,11 @@ Annulment, so they may not be obtainable. **Not confirmed.**
 - **Genesis Tree** (Breach) makes jewellery with modifiers PoB marks as its own, such as minion damage on rings. Weibull leaves them
   out of ordinary crafting. **Not confirmed** beyond PoB's data.
 - **Recombinator**: removed in 0.5 according to one source ([Mobalytics][mob]).
+
+## Putrefaction
+
+An Omen of Putrefaction always fills the item to its maximum number of modifiers, and a Fractured one stays
+([wiki](https://www.poe2wiki.net/wiki/Omen_of_Putrefaction)). The planner lets you choose one of three for each, then the item is corrupted.
 
 ## The planner
 

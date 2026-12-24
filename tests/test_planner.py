@@ -12,7 +12,7 @@ from engine.planner import CRAFTED, DESECRATED, FRACTURED, JUNK, LOW, PLAIN, Pla
 from engine.weights import key, read_page
 from scripts.craft_log import verdict
 
-PRICES = {"Orb of Transmutation": .2, "Greater Orb of Transmutation": .5, "Orb of Augmentation": .25, "Greater Orb of Augmentation": .5,
+PRICES = {"Bloodvial of Rithva": 12, "Auric Gold": 60, "Omen of Putrefaction": 14, "Omen of Whittling": 1160, "Orb of Transmutation": .2, "Greater Orb of Transmutation": .5, "Orb of Augmentation": .25, "Greater Orb of Augmentation": .5,
           "Regal Orb": 1, "Greater Regal Orb": 2, "Exalted Orb": 1, "Greater Exalted Orb": 6.5, "Chaos Orb": 12, "Greater Chaos Orb": 35,
           "Orb of Annulment": 120, "Preserved Cranium": 50, "Preserved Collarbone": 77, "Fracturing Orb": 740,
           "Greater Essence of Insulation": 2, "Greater Essence of Ruin": 7}
@@ -84,8 +84,8 @@ class OnRealItems(unittest.TestCase):
         plain, known = craft.odds, {}
         def odds(item, mods, side=None, floor=0, model="equal"):
             k = item.rarity, item.jewel, frozenset(a.mod for a in item.affixes), id(mods), side, floor, model
-            if k not in known: known[k] = plain(item, mods, side, floor, model)
-            return known[k]
+            if k not in known: known[k] = plain(item, mods, side, floor, model), mods  # kept, so its id is not used again
+            return known[k][0]
         craft.odds = odds
         cls.addClassCleanup(setattr, craft, "odds", plain)
         cls.reader = Reader(Finder((ROOT / "builds" / "SaneSpirit.xml").read_bytes(), "balanced", None, None))
@@ -94,28 +94,30 @@ class OnRealItems(unittest.TestCase):
 
     @staticmethod
     def best(b, text, tiers=99):
-        family = [m for m in b.mods["Item"] if text in show(m).lower() and m.level <= 82]
+        family = [m for m in b.mods["Item"] + b.mods["Bloodmarked"] if text in show(m).lower() and m.level <= 82]
         levels = sorted({m.level for m in family})[-tiers:]
         return Want(tuple(m for m in family if m.level in levels))
 
     def state(self, p, item):
-        def code(a):
-            i = p.by_group.get((a.mod.side, a.mod.group))
-            if i is not None and a.mod in p.good: return i
-            return LOW + i if i is not None and not p.merge else JUNK + (a.mod.side == "Suffix")
         flag = lambda a: FRACTURED if a.fractured else CRAFTED if a.crafted else DESECRATED if a.desecrated else PLAIN
-        return item.rarity, tuple(sorted((code(a), flag(a)) for a in item.affixes))
+        return item.rarity, tuple(sorted((p.code(a.mod), flag(a)) for a in item.affixes))
 
     def do(self, p, plan, item, action, rng):
         orb, _, omen = action.partition(" + ")
         tier = 1 if orb.startswith("Greater ") else 2 if orb.startswith("Perfect ") else 0
+        if "reforge" in action:
+            junk = [a for a in item.affixes if p.code(a.mod) >= LOW and not a.desecrated]
+            vial = next((a for a in junk if a.mod.side == "Suffix"), None) if orb.startswith("Bloodvial") else None
+            rest = [] if vial and "and Auric" not in action else [a for a in junk if a is not vial]
+            return craft.reforge(item, rest, p.pool, rng, 1, vial, [m for m in p.blood if "conquerors_maraketh_mod" in m.tags])
+        if omen == "Omen of Putrefaction": return craft.putrefy(item, p.cursed, rng, lambda m: 1 if m in p.good else 0)
         side = {"Sinistral": "Prefix", "Dextral": "Suffix"}.get(omen.split(" ")[2] if omen else "")
         mods = p.pool
         if orb.endswith("Transmutation"): return craft.transmute(item, mods, rng, tier)
         if orb.endswith("Augmentation"): return craft.augment(item, mods, rng, tier)
         if orb.endswith("Regal Orb"): return craft.regal(item, mods, rng, tier)
         if orb.endswith("Exalted Orb"): return craft.exalt(item, mods, rng, tier)
-        if orb.endswith("Chaos Orb"): return craft.chaos(item, mods, rng, tier)
+        if orb.endswith("Chaos Orb"): return craft.chaos(item, mods, rng, tier, whittle="Whittling" in omen)
         if orb == "Orb of Annulment": return craft.annul(item, rng)
         if orb == "Fracturing Orb": return craft.fracture(item, rng)
         if "Essence" in orb: return craft.essence(item, next(m for n, m in p.sure(item.rarity) if n == orb), rng)
@@ -124,9 +126,10 @@ class OnRealItems(unittest.TestCase):
             return craft.desecrate(item, p.cursed, rng, rank)
         raise AssertionError(action)
 
-    def compare(self, name, wants, only, runs, within):
+    def compare(self, name, wants, only, runs, within, must=None, need=None, **kw):
         b = self.base(name)
-        p = Planner(b, [self.best(b, *w) for w in wants], market=Prices, only=only)
+        wants = [Want(self.best(b, *w).mods, need is None) for w in wants]
+        p = Planner(b, wants, need, market=Prices, only=only, **kw)
         plan, rng, costs = p.solve(), random.Random(7), []
         self.assertTrue(p.converged)
         for _ in range(runs):
@@ -140,6 +143,7 @@ class OnRealItems(unittest.TestCase):
         mean = sum(costs) / runs
         error = (sum((c - mean) ** 2 for c in costs) / runs) ** .5 / runs ** .5
         print(f"{name}: planner {plan.cost:.1f} ex, simulator {mean:.1f} +- {error:.1f} ex")
+        if must: self.assertTrue(any(must in a for a, _, _ in plan.policy.values()), f"{must} is never used")
         self.assertLess(abs(mean - plan.cost), 3 * error + within * plan.cost)
 
     def test_jewel(self):
@@ -150,6 +154,48 @@ class OnRealItems(unittest.TestCase):
         self.compare("Sapphire Ring", [("to maximum life", 3), ("to fire resistance", 3), ("to chaos resistance", 2)],
                      ["base", "Greater Orb of Transmutation", "Greater Orb of Augmentation", "Greater Regal Orb", "Exalted Orb", "Greater Exalted Orb",
                       "Chaos Orb", "Greater Chaos Orb", "Greater Essence of Insulation", "Greater Essence of Ruin", "Fracturing Orb"], 600, .03)
+
+    ROLL = ["base", "Greater Orb of Transmutation", "Greater Orb of Augmentation", "Greater Regal Orb", "Greater Exalted Orb"]
+
+    def test_vial(self):
+        self.compare("Sapphire Ring", [("to maximum life", 3), ("to fire resistance", 3), ("increased reservation efficiency",)],
+                     self.ROLL + ["Bloodvial of Rithva", "Auric Gold"], 500, .05, "Bloodvial")
+
+    def odds(self, name, wants, junk, action, runs=4000, need=None, **kw):
+        """Uses one method again and again on the same real item and compares how it ends with the planner's odds."""
+        b = self.base(name)
+        p = Planner(b, [Want(self.best(b, *w).mods, need is None) for w in wants], need, market=Prices, **kw)
+        def pick(text, level): return next(m for m in b.mods["Item"] if text in show(m).lower() and m.level == level)
+        have = [Affix(w.lowest) for w in p.wants[:2]]
+        item = Item(82, "RARE", tuple(have + [Affix(pick(*j)) for j in junk]))
+        uses, expected = next((u, o) for n, u, o in p.moves(self.state(p, item)) if n == action)
+        rng, seen = random.Random(3), {}
+        for _ in range(runs):
+            after = self.do(p, None, item, action, rng)
+            s = self.state(p, after)
+            if after.corrupted: s = "CORRUPTED", tuple(sorted((c, DESECRATED) for c, _ in s[1]))
+            if after.corrupted and not p.done(s): s = "CORRUPTED", ()
+            seen[s] = seen.get(s, 0) + 1 / runs
+        merged = {}
+        for s, q in expected.items(): merged[s] = merged.get(s, 0) + q
+        wrong = sum(abs(merged.get(s, 0) - seen.get(s, 0)) for s in {*merged, *seen}) / 2
+        good = lambda d: sum(q for s, q in d.items() if p.done(s))
+        print(f"{action}: success planner {good(merged):.3f}, simulator {good(seen):.3f}; {wrong:.1%} of outcomes differ")
+        self.assertLess(abs(good(merged) - good(seen)), 3 * (good(seen) / runs) ** .5 + .1 * good(seen) + .002)
+        return wrong
+
+    def test_putrefaction(self):
+        self.odds("Sapphire Ring", [("to maximum life", 4), ("to fire resistance", 4), ("to maximum mana", 4), ("to cold resistance", 4), ("to lightning resistance", 4)],
+                  [("to evasion rating", 1)], "Preserved Collarbone + Omen of Putrefaction", need=3)
+
+    def test_whittling(self):
+        run = lambda strength, evasion: self.odds("Sapphire Ring", [("to maximum life", 2), ("to chaos resistance", 2)],
+            [("to strength", strength), ("to evasion rating", evasion)], "Chaos Orb + Omen of Whittling", whittle=True)
+        self.assertLess(run(1, 70), .06)    # one modifier of a lower level than the wanted ones: that one goes
+        # With two, the planner does not know which is lowest and takes either as equally likely: wrong for one item,
+        # in opposite directions for the two ways round.
+        self.assertGreater(run(1, 11), .2)
+        self.assertGreater(run(11, 1), .2)
 
 
 def replace_blank(item):
