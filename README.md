@@ -20,7 +20,7 @@ own calculation engine, run headless and read-only from your existing install.
 - [x] A crafting planner (`scripts/craft.py`): cheapest recipe, average cost, and which bases are worth buying
 - [x] An advisor that compares them all and picks the best plan for a budget
 - [ ] Budget planner
-- [ ] Comparison against a build you choose
+- [x] Comparison with builds you copy, such as top players' on poe.ninja, trying their choices on yours
 
 ## Setup (Windows)
 
@@ -57,8 +57,24 @@ To compare everything within a budget (in Divine Orbs, at today's poe.ninja rate
 .venv\Scripts\python scripts\advise.py builds\MyChar.xml --budget 5 --budget 100 --opener
 ```
 
-`verify_import.py` currently expects a companion/minion build. The tests need a build at `builds/SaneSpirit.xml`,
-which is not included.
+To compare with top builds, start the collector, then copy the Path of Building code of a few characters like yours on
+poe.ninja (or from a guide). Each one is saved to `builds/top`:
+
+```
+.venv\Scripts\python scripts\collect.py
+.venv\Scripts\python scripts\compare.py builds\MyChar.xml --opener
+```
+
+It shows damage and defences side by side against the same enemy, which of the two you lag behind in, what most of them
+use and you don't, and what each of their items, passives and supports would do on your build. You do the copying:
+poe.ninja [does not allow](https://poe.ninja/docs/api) other programs to read its builds, so Weibull never does.
+
+`verify_import.py` currently expects a companion/minion build.
+
+## Tests
+
+`scripts\run_tests.py` runs everything in parallel; add names to run a part. Most tests need a build at
+`builds/SaneSpirit.xml`, which is not included. `test_compare` only uses the made-up builds in `tests/data`.
 
 ## Credits
 

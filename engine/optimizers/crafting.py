@@ -310,7 +310,7 @@ class Crafter:
         base, plain = self.f.base[0], w.plain[0]
         def cover(p):
             out = {k: p[k] for k in NEEDS}
-            for a in ("Str", "Dex", "Int"): out[a] = -max(0, p["Req" + a] - p[a])
+            for a in ("Str", "Dex", "Int"): out[a] = -max(0, p.get("Req" + a, 0) - p[a])
             return out
         want, have = cover(base), cover(plain)
         needs = {k: want[k] - have[k] for k in want if want[k] - have[k] > 1e-6}

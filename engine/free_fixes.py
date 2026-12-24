@@ -13,7 +13,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from math import log
 
-from .changes import KINDS, Change
+from .changes import KINDS, Change, register
 from .optimizers import load_all
 from .pob import Pob
 
@@ -29,7 +29,7 @@ WORKERS = int(os.environ.get("WEIBULL_WORKERS") or max(1, min(10, (os.cpu_count(
 # Support descriptions that promise something the damage and life numbers leave out.
 LOSES = re.compile(r"take and deal less|take less|leech|area of effect|splash|portion of hit damage|recoup", re.I)
 RISKS = re.compile(r"take more damage|deal and take more|take and deal less|deal less|sacrific|destroy|lose life", re.I)
-NEEDED = re.compile(r"FightDPS|AllyLife|TotalEHP|MaximumHitTaken$|Resist$|^(Req)?(Str|Dex|Int)$|SpiritUnreserved|EffectiveMovementSpeedMod|^Life$")
+NEEDED = re.compile(r"FightDPS|AllyLife|TotalEHP|MaximumHitTaken$|Resist$|^(Req)?(Str|Dex|Int)$|SpiritUnreserved|EffectiveMovementSpeedMod|^Life$|OffhandDropped")
 
 
 def summary(stats):
@@ -46,24 +46,31 @@ def score(new, old, goal):
     return w[0] * ratio("dps") + w[1] * ratio("ehp") + w[2] * ratio("weakest_hit")
 
 
-def breaks_build(new, old):
-    """True if resistances, attributes, Spirit or movement speed get worse in a way that matters."""
-    p, q = new[0], old[0]
-    if any(p[r + "Resist"] < q[r + "Resist"] - 1e-6 for r in ("Fire", "Cold", "Lightning", "Chaos")):
-        return True
-    for a in ("Str", "Dex", "Int"):
-        before, after = max(0, q["Req" + a] - q[a]), max(0, p["Req" + a] - p[a])
+def problems(new, old):
+    """What gets worse in a way the score does not show: resistances, attributes, minion life, Spirit, movement speed."""
+    p, q, out = new[0], old[0], []
+    for r in ("Fire", "Cold", "Lightning", "Chaos"):
+        if p[r + "Resist"] < q[r + "Resist"] - 1e-6:
+            out.append(f"{r} Resistance drops from {q[r + 'Resist']:.0f}% to {p[r + 'Resist']:.0f}%")
+    for a in ("Str", "Dex", "Int"):  # PoB leaves a requirement out when nothing has it
+        before, after = max(0, q.get("Req" + a, 0) - q[a]), max(0, p.get("Req" + a, 0) - p[a])
         if after > before + 1e-6:
-            return True
+            out.append(f"{after:.0f} {a} short of what your gear and gems need")
     m, n = new[1], old[1]
     if n.get("Life") and (m.get("Life", 0) < 0.97 * n["Life"]
                           or any(m.get(r + "Resist", 0) < n.get(r + "Resist", 0) - 1e-6 for r in ("Fire", "Cold", "Lightning", "Chaos"))):
-        return True  # companion/minion durability
-    for k in q.keys() | p.keys():
-        if k.startswith("AllyLife") and p.get(k, 0) < 0.97 * q.get(k, 0):
-            return True  # any companion losing life
-    return (p["SpiritUnreserved"] < min(0, q["SpiritUnreserved"])
-            or p["EffectiveMovementSpeedMod"] < q["EffectiveMovementSpeedMod"] - 1e-6)
+        out.append("your companion or minion gets weaker")
+    elif any(k.startswith("AllyLife") and p.get(k, 0) < 0.97 * q.get(k, 0) for k in q.keys() | p.keys()):
+        out.append("a companion loses life")
+    if p["SpiritUnreserved"] < min(0, q["SpiritUnreserved"]):
+        out.append(f"{-p['SpiritUnreserved']:.0f} Spirit short")
+    if p["EffectiveMovementSpeedMod"] < q["EffectiveMovementSpeedMod"] - 1e-6:
+        out.append(f"movement speed drops {100 * (q['EffectiveMovementSpeedMod'] - p['EffectiveMovementSpeedMod']):.0f} points")
+    return out
+
+
+def breaks_build(new, old):
+    return bool(problems(new, old))
 
 
 def plain(value):
@@ -283,6 +290,19 @@ class Finder:
                                   (tuple(r["id"] for r in plan), tuple(n["id"] for n in a["nodes"]), a["mode"], a["id"]),
                                   gains, [l for n in removed for l in n["lines"]], doubts))
         return out
+
+
+def _try_worn(finder, slot, raw):
+    """Like equipping an item, but None when it cannot go there. Losing the off-hand to it is reported."""
+    try:
+        player, minion, dropped = finder.pob.equip({slot: raw})
+    except Exception:
+        return None
+    if dropped: player["OffhandDropped"] = 1
+    return player, minion
+
+
+register("worn", _try_worn, lambda finder, slot, raw: finder.pob.api.apply_item(slot, raw))
 
 
 _worker = None

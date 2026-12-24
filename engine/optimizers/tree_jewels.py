@@ -388,7 +388,7 @@ class Jewels:
     def __init__(self, tree):
         self.t, self.lua = tree, tree.lua
         self.affix = {a["id"]: a for a in plain(self.lua.affixes())}
-        self.near = {}
+        self.near, self.unread = {}, {}
         everywhere = [i for i, n in tree.nodes.items() if n["type"] == "Socket" and (n["takeable"] or i in tree.sockets)]
         self.everywhere, self.described = everywhere, {}
         self.host = tree.sockets[0] if tree.sockets else everywhere[0]
@@ -555,7 +555,7 @@ class Jewels:
         if not t.sockets: return []
         skills = set(plain(self.lua.skills()))
         names = {n["name"]: t.value[0][i] for i, n in t.nodes.items() if i in t.value[0] and n["type"] == "Notable"}
-        found, singles, self.unread = [], [], {}
+        found, singles = [], []
         listed = plain(self.lua.uniques())
         for u in listed:
             if u["timeless"]: self.unread[u["name"]] = ["PoB does not calculate what it turns passives into"]; continue
