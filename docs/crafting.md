@@ -15,9 +15,13 @@ The official patch notes page could not be read automatically, so the rules come
   listings and from Early Access recombinators, so they may not fit 1.0.
 - The weights are certainly not equal: 1.0.1 made cast speed on rings and amulets appear 25% more often, for example
   ([1.0.1 notes][p101]).
-- So Weibull assumes every legal modifier tier is equally likely, and shows how the answer moves if instead each tier is
-  half as likely as the one below, or every kind of modifier is equally likely. High tiers are probably rarer than the
-  main assumption says, so **treat these chances as optimistic**.
+- **PoE2DB does show community estimates** in the "Modifiers Calc" table of most item pages ([sceptres](https://poe2db.tw/us/Sceptres#ModifiersCalc)),
+  measured with recombinators by Krakenbul ([PoE2DB][weights]). `engine/weights.py` reads them for the planner (`scripts/craft.py`).
+  Jewels, desecrated modifiers and three-attribute armour only show a placeholder: the armour borrows from the other
+  pages of its slot, jewels fall back to equal odds.
+- The older specialist in `engine/optimizers/crafting.py` does not use them yet: it assumes every legal modifier tier is equally
+  likely, and shows how the answer moves if each tier is half as likely as the one below, or every kind of modifier is equally
+  likely. High tiers are usually rarer than that, so **treat its chances as optimistic**.
 - Which modifier is *removed* or *fractured* is taken as equally likely among those that qualify. This is how "random
   modifier" in the item text is read; given that, the arithmetic is exact.
 
@@ -143,6 +147,13 @@ Annulment, so they may not be obtainable. **Not confirmed.**
 - **Genesis Tree** (Breach) makes jewellery with modifiers PoB marks as its own, such as minion damage on rings. Weibull leaves them
   out of ordinary crafting. **Not confirmed** beyond PoB's data.
 - **Recombinator**: removed in 0.5 according to one source ([Mobalytics][mob]).
+
+## The planner
+
+`scripts/craft.py` finds the cheapest currency to use in every state an item can be in, by policy iteration over those states
+(`engine/planner.py`). `tests/test_planner.py` compares it with cases worked out by hand and with the separate simulator in
+`engine/crafting.py`, which plays its plans on whole items. Both share the rules in this file, so a wrong rule would fool both:
+`scripts/craft_log.py` compares it with real crafts.
 
 ## Prices
 

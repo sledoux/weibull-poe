@@ -17,6 +17,7 @@ own calculation engine, run headless and read-only from your existing install.
 - [x] Free fixes: passives, support gems, runes, item quality
 - [x] Whole-fight damage: every companion, Rage, ailment and Parry uptimes worked out from the build
 - [x] Specialists that each propose upgrades: tree and jewels, gear and uniques, skills and supports, crafting
+- [x] A crafting planner (`scripts/craft.py`): cheapest recipe, average cost, and which bases are worth buying
 - [x] An advisor that compares them all and picks the best plan for a budget
 - [ ] Budget planner
 - [ ] Comparison against a build you choose
