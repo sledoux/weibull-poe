@@ -11,6 +11,7 @@ from urllib.parse import quote
 SITE = "https://www.pathofexile.com/trade2/search/poe2"
 LEAGUE = "Standard"
 STATUS = "securable"  # instant buyout
+ALLOCATES = "2954116742"  # "Allocates ...", followed by the passive's number
 ROLL = 0.85           # a search also accepts rolls this much lower than the item it is for
 NUMBER = re.compile(r"[+-]?\(?[+-]?\d[\d.]*(?:-\d[\d.]*\))?")
 RENAMED = {"all Companion Skills": "all Tamed Companion Skills"}  # PoB 0.27 -> trade site
@@ -98,13 +99,15 @@ class Exact:
 
     def link(self, raw):
         item = self.read(raw)
-        name, lines = item["name"], list(item["lines"].values())
+        name, lines, passives = item["name"], list(item["lines"].values()), list(item["passives"].values())
         found = self.filters(lines)
         if item["unique"]:
             differ = self.versions.get(name)
             if differ is None: return unique(name, item["base"], self.league)
-            if differ: found = [(f, l) for f, l in found if any(pattern(x) in differ for x in l) or pattern(" ".join(l)) in differ]
+            if passives: found = []
+            elif differ: found = [(f, l) for f, l in found if any(pattern(x) in differ for x in l) or pattern(" ".join(l)) in differ]
         stats = [{"type": "and", "filters": [f[0] for f, _ in found if len(f) == 1]}]
+        stats[0]["filters"] += [{"id": f"enchant.stat_{ALLOCATES}|{n}"} for n in passives]
         stats += [{"type": "count", "filters": f, "value": {"min": 1}} for f, _ in found if len(f) > 1]
         query = {"status": {"option": STATUS}, "type": item["base"], "stats": stats}
         if item["unique"]: query["name"] = name

@@ -314,7 +314,8 @@ def compare(xml, others, goal=None, parry_every=PARRY_EVERY, prices=None, tell=l
     if not measured: raise ValueError("none of the other builds could be calculated: " + "; ".join(b.error for b in failed))
     alike = [b for b in measured if b.family == mine.family]
     offence, defence, suggested = balance(mine, alike) if alike else (None, None, "balanced")
-    goal = goal or suggested
+    name, *killer = (goal or "").split("/")  # what kills the player still counts when the balance picks the goal
+    goal = "/".join([name or suggested, *killer])
     tell("Trying their choices on your build")
     with workers(xml, goal, parry_every) as pool:
         finder = Finder(xml, goal, parry_every, pool)

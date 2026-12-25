@@ -30,6 +30,8 @@ ul.builds { list-style:none; padding:0; margin:8px 0; } ul.builds li { display:f
 .idea { border-top:1px solid var(--line); padding:12px 0; } .idea .head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 16px; } .idea .head b { overflow-wrap:anywhere; }
 .price { white-space:nowrap; color:var(--soft); } .effect { display:flex; flex-wrap:wrap; gap:2px 18px; font-size:15px; }
 .up { color:var(--up); } .down { color:var(--down); } .warn { color:var(--warn); }
+.pick { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; border-top:1px solid var(--line); padding:10px 0; } .pick select { padding:4px 8px; font-size:15px; } .pick .choose { display:flex; flex-wrap:wrap; gap:8px; justify-content:end; align-items:start; }
+@media (max-width:600px) { .pick { grid-template-columns:1fr; } .pick .choose { justify-content:start; } }
 .idea ul { margin:4px 0; padding-left:20px; font-size:15px; } details { margin:4px 0; } summary { cursor:pointer; color:var(--accent); }
 a { color:var(--accent); } .error { color:var(--down); font-weight:600; } .error:empty { display:none; }
 #working { position:fixed; bottom:12px; left:50%; transform:translateX(-50%); width:min(928px, calc(100% - 32px)); margin:0; padding:12px 20px; box-shadow:0 4px 20px #0006; z-index:1; display:flex; justify-content:space-between; align-items:center; gap:12px; border-color:var(--accent); }
@@ -59,10 +61,30 @@ a { color:var(--accent); } .error { color:var(--down); font-weight:600; } .error
   <div class="row">
     <label class="field">Judge damage over<select id="fight"><option value="long">a long boss fight</option><option value="opener">one parry, then a burst</option></select></label>
     <label class="field">I want more<select id="goal"><option value="balanced">of both</option><option value="offense">damage</option><option value="defense">survival</option></select></label>
+    <label class="field">What usually kills you<select id="death"><option value="">not sure, or both</option><option value="one">one big hit</option><option value="many">many quick hits</option></select></label>
+    <label class="field">Kind of damage<select id="damage"><option value="">not sure</option><option>Physical</option><option>Fire</option><option>Cold</option><option>Lightning</option><option>Chaos</option></select></label>
     <label class="field">Budget (Divine Orbs)<input id="budget" type="number" min="0" step="any" value="10"></label>
   </div>
   <button id="advise">Find upgrades</button>
   <p class="soft" style="margin-top:8px"><small>Tries passives, jewels, items, gems, runes and crafts on your build. This takes a few minutes.</small></p>
+</section>
+
+<section>
+  <h2>Test an item</h2>
+  <p>Hover an item in the game and press <b>Ctrl+C</b>, or copy one from the trade site. Paste it here to see what it does for your build before you buy it.</p>
+  <textarea id="itemtext" aria-label="Item to test" placeholder="Paste an item here" spellcheck="false"></textarea>
+  <p id="itemerror" class="error" role="alert"></p>
+  <button id="test">Test it</button>
+  <div id="tested"></div>
+</section>
+
+<section>
+  <h2>Craft an item</h2>
+  <p>Pick a slot to see which modifiers help your build most there. Choose the ones you want, and Weibull works out the cheapest way to craft them, step by step.</p>
+  <div class="row"><label class="field">For which slot<select id="slot"></select></label><button id="modifiers">Show modifiers</button></div>
+  <p id="crafterror" class="error" role="alert"></p>
+  <div id="workbench"></div>
+  <div id="craftplan"></div>
 </section>
 
 <section>
@@ -83,6 +105,9 @@ a { color:var(--accent); } .error { color:var(--down); font-weight:600; } .error
   <b>Effective HP</b>: how much damage you can take in total before dying, after armour, evasion, block and resistances.<br>
   <b>Weakest hit</b>: the largest single hit you survive, of the damage type you handle worst. This is what one-shots you.<br>
   <b>Resistances</b>: aim for 75% fire, cold and lightning, the normal maximum.<br>
+  <b>Prefix, suffix</b>: the two kinds of modifier. A rare item has room for 3 of each, a rare jewel for 2.<br>
+  <b>Item level</b>: decides which modifiers an item can get. At 82 it can get all of them.<br>
+  <b>Rune, socket</b>: runes go into sockets, and an Artificer's Orb adds a socket.<br>
   <b>div, ex</b>: Divine Orbs and Exalted Orbs, the currencies players trade with.</p>
 </details>
 <p class="soft" style="margin-top:16px"><small>Everything runs on this computer, and your builds are never uploaded. Only item prices are downloaded, from poe.ninja. Weibull never visits the trade site: you open the searches. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</small></p>
@@ -115,7 +140,7 @@ function change(name, v) {
   const r = Math.abs(v) < 10 ? v.toFixed(1) : v.toFixed(0), none = Math.abs(v) < 0.05;
   return h("span", { className: none ? "soft" : v > 0 ? "up" : "down" }, none ? `${name} same` : `${name} ${v > 0 ? "+" : ""}${r}%`);
 }
-const effect = e => h("div", { className: "effect" }, change("Damage", e.dps), change("Effective HP", e.ehp), change("Weakest hit", e.weakest_hit));
+const effect = e => h("div", { className: "effect" }, change("Damage", e.dps), change("Effective HP", e.ehp), change("Weakest hit", e.weakest_hit), e.killer && change(`Biggest ${e.killer[0].toLowerCase()} hit`, e.killer[1]));
 const list = (items, cls) => items.length ? h("ul", { className: cls || "" }, items.map(x => h("li", {}, x))) : null;
 
 let waiting = 0;  // prices typed in since the plan was made
@@ -167,6 +192,12 @@ function numbers(b) {
 }
 
 function showCard(b) {
+  if (b.places) {
+    const old = $("slot").value;
+    $("slot").replaceChildren(...b.places.map(p => h("option", { value: p.slot }, `${p.slot.startsWith("Jewel") ? "Jewel" : p.slot}: ${p.name}`)));
+    if (b.places.some(p => p.slot === old)) $("slot").value = old;
+    busy();
+  }
   $("card").replaceChildren(h("h3", {}, b.label), numbers(b),
     h("p", { className: "soft" }, b.more.filter(m => m[1]).map(([k, v]) => `${k} ${num(v)}${/res$|speed$/.test(k) ? "%" : ""}`).join(" · ")),
     ...(b.low.length ? [h("p", { className: "warn" }, `Below 75% resistance: ${b.low.join(", ")}. Fixing this first is usually the cheapest way to survive.`)] : []),
@@ -213,6 +244,74 @@ function showComparison(c) {
   return out;
 }
 
+// -- testing an item, and crafting ------------------------------------------------------------
+function trial(t) {
+  return h("div", { className: "idea" }, h("div", { className: "head" }, h("b", {}, t.slot), h("span", { className: t.better ? "up" : "down" }, t.better ? "Better than what you wear" : "Not better than what you wear")),
+    effect(t.effect), h("p", {}, `You would have ${num(t.after.dps)} damage, ${num(t.after.ehp)} effective HP and survive a ${t.after.weakest.toLowerCase()} hit of ${num(t.after.weakest_hit)}.`),
+    t.steps.length > 0 && h("div", {}, "This counts on you to:", list(t.steps)),
+    t.as_is && h("details", {}, h("summary", {}, "Without doing that"), effect(t.as_is)), list(t.problems, "warn"));
+}
+function showTest(r) {
+  $("tested").replaceChildren(...r.places.map(trial),
+    h("p", { className: "soft" }, h("small", {}, "Armour and weapons are counted at 20% quality, because raising it is cheap. Corrupted items stay as they are.")),
+    ...(r.unread.length ? [h("div", { className: "warn" }, "Path of Building does not calculate these lines, so they are not counted:", list(r.unread))] : []));
+}
+
+let bench = null;
+function showModifiers(r) {
+  bench = r;
+  const picks = new Map(), base = h("select", {}, r.bases.map(b => h("option", {}, b))), level = h("input", { type: "number", min: 1, max: 100, value: r.level });
+  base.value = r.base;
+  const need = h("select"), go = h("button", { disabled: true }, "Plan the craft"), said = h("p", { className: "soft", role: "status" });
+  base.onchange = level.onchange = () => act("crafterror", () => start("modifiers", { slot: r.slot, base: base.value, level: +level.value }));
+  const count = () => {
+    const all = [...picks.values()], must = all.filter(p => p.must).length, old = +need.value;
+    go.disabled = !all.length;
+    need.replaceChildren(...all.map((_, i) => i + 1).filter(n => n >= Math.max(1, must)).map(n => h("option", { value: n }, n === all.length ? `all ${n}` : `any ${n}, with every must`)));
+    need.value = old >= Math.max(1, must) && old < all.length ? old : all.length;
+    const sides = ["Prefix", "Suffix"].map(s => all.filter(p => p.side === s).length);
+    said.className = Math.max(...sides) > r.limit ? "warn" : "soft";
+    said.textContent = `${sides[0]} of ${r.limit} prefixes and ${sides[1]} of ${r.limit} suffixes picked.` + (all.length > 4 ? " With five or more, this takes a minute or two." : "");
+  };
+  const row = m => {
+    const tier = h("select", { ariaLabel: `Lowest roll you accept for ${m.text}` }, m.tiers.map((t, i) => h("option", { value: t.id }, i ? `${t.text} or better` : `only the best: ${t.text}`)));
+    tier.selectedIndex = Math.min(2, m.tiers.length - 1); tier.style.maxWidth = "320px";
+    const want = h("select", { ariaLabel: `Do you want ${m.text}?` }, ["no", "nice to have", "must have"].map(x => h("option", {}, x)));
+    const save = () => { want.selectedIndex ? picks.set(m.id, { id: tier.value, must: want.selectedIndex === 2, side: m.side }) : picks.delete(m.id); tier.hidden = !want.selectedIndex; count(); };
+    want.onchange = tier.onchange = save; tier.hidden = true;
+    return h("div", { className: "pick" }, h("div", {}, h("b", {}, m.text), " ", h("small", { className: "soft" }, m.side.toLowerCase() + (m.special ? `, ${m.special}` : "")),
+      m.unread ? h("div", { className: "warn" }, "Path of Building does not calculate this.") : m.speed ? h("div", { className: "soft" }, "Not part of damage or survival, but most players want it: you move faster everywhere.") : effect(m.effect)), h("div", { className: "choose" }, want, tier));
+  };
+  go.onclick = () => act("crafterror", () => start("craft", { slot: r.slot, base: r.base, level: r.level, need: +need.value, wants: [...picks.values()].map(p => ({ id: p.id, must: p.must })) }));
+  const first = r.modifiers.filter(m => m.useful).slice(0, 12), rest = r.modifiers.filter(m => !first.includes(m));
+  $("craftplan").replaceChildren();
+  $("workbench").replaceChildren(h("h3", {}, r.named), h("div", { className: "row" }, h("label", { className: "field" }, "Base", base), h("label", { className: "field" }, "Item level", level)),
+    h("p", { className: "soft" }, "Each gain is that modifier alone, at its best tier, on an otherwise empty item. Gains do not simply add up. A lower tier is much cheaper to craft."),
+    ...(first.length ? first.map(row) : [h("p", {}, "No single modifier on this base makes a clear difference to your numbers.")]),
+    h("details", {}, h("summary", {}, `${rest.length} other modifiers`), rest.map(row)),
+    h("div", { className: "row" }, h("label", { className: "field" }, "Good enough with", need), go), said);
+  count();
+}
+function showCraft(c) {
+  const f = c.finished, out = [];
+  out.push(h("h3", {}, `Crafting ${c.base}, item level ${c.level}`),
+    h("p", {}, `${c.need < c.goal.length ? `Any ${c.need} of these, with every must` : "All of these"}:`), list(c.goal.map(g => g.text + " or better" + (c.need < c.goal.length && g.must ? " (must)" : ""))),
+    h("div", { className: "numbers" }, [["On average", c.average], ["Half the time, less than", c.half], ["1 time in 10, more than", c.bad]].filter(x => x[1]).map(([k, v]) => h("div", {}, h("b", {}, v), h("small", { className: "soft" }, k)))),
+    h("p", {}, h("b", {}, `Look for a finished one first. If it costs less than ${c.average}, buy it instead of crafting.`)), priceBox(f));
+  if (c.item && !c.item.better) out.push(h("p", { className: "down" }, h("b", {}, "Even finished, this would not beat what you wear. Pick more modifiers or better tiers.")));
+  if (c.item) out.push(h("h3", {}, "What the finished item does for you"), h("p", { className: "soft" }, "With the lowest tiers you accept, 20% quality, and nothing useful in its other places."), trial(c.item));
+  out.push(h("h3", {}, "Steps"), h("p", {}, `Start with plain bases (counted as ${c.plain} each). Look up what your item has now, and do what stands next to it. The most common cases come first.`),
+    h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Your item", "Do this", "Times"].map(x => h("th", { scope: "col", style: x === "Times" ? "" : "text-align:left" }, x)))),
+      h("tbody", {}, c.steps.map(s => h("tr", {}, h("td", { style: "white-space:normal;min-width:220px" }, s.state), h("td", { style: "white-space:normal;min-width:160px;text-align:left" }, s.do), h("td", {}, s.times < 10 ? s.times.toFixed(1) : num(s.times))))))),
+    h("details", {}, h("summary", {}, "Materials you need on average"), list(c.materials.map(([n, x]) => `${x < 10 ? x.toFixed(1) : num(x)} × ${n === "base" ? "plain base" : n}`))));
+  if (c.halfway.length) out.push(h("h3", {}, "Or start from a half-made one"), h("p", {}, "Someone else's unfinished item can save a lot of work. Only buy one below the limit."),
+    c.halfway.map(x => h("div", { className: "idea" }, h("div", { className: "head" }, h("b", {}, x.what), h("span", { className: "price" }, `worth up to ${x.worth}`)),
+      h("p", {}, `About ${x.rest} of crafting left, starting with: ${x.first}.`), h("a", { href: x.link, target: "_blank", rel: "noopener noreferrer" }, "Search for one"))));
+  out.push(h("p", { className: "warn", style: "margin-top:16px" }, "Costs are estimates: the game does not publish the odds. " + c.odds + (c.spread ? ` Under other assumptions the average is ${c.low} to ${c.high}.` : c.one ? " With this many modifiers, other assumptions were not tried." : "")
+    + (c.settled ? "" : " The calculation did not settle, so treat this as rough.")));
+  $("craftplan").replaceChildren(...out);
+}
+
 function draw() {
   $("nopob").hidden = state.pob.ok;
   const v = state.pob;
@@ -230,17 +329,22 @@ function busy() {
   const run = state.job.state === "running";
   $("advise").disabled = run || !state.mine.length || !state.pob.ok;
   $("compare").disabled = $("advise").disabled || !state.top.length;
+  $("test").disabled = $("advise").disabled; $("modifiers").disabled = $("advise").disabled || !$("slot").options.length;
+  $("workbench").inert = run;
   $("mine").disabled = run;
 }
 async function load() { state = await api("state"); draw(); }
 async function act(where, f) { $(where).textContent = ""; try { await f(); } catch (e) { $(where).textContent = e.message; } }
 
-async function start(kind) {
-  const data = { kind, build: $("mine").value, opener: $("fight").value === "opener", goal: kind === "check" ? null : $("goal").value, budget: +$("budget").value };
+const HERE = { test: ["itemerror", "tested"], modifiers: ["crafterror", "workbench", "craftplan"], craft: ["crafterror", "craftplan"] };  // [where errors go, what is replaced]
+async function start(kind, more) {
+  const data = { kind, build: $("mine").value, opener: $("fight").value === "opener", goal: kind === "check" ? null : $("goal").value, budget: +$("budget").value, death: $("death").value, damage: $("damage").value, ...more };
   if (kind === "compare" && data.goal === "balanced") data.goal = null;  // let the comparison say what to work on
   $("error").textContent = "";
   await api("run", data);
-  if (kind === "check") $("card").replaceChildren(); else $("result").replaceChildren();
+  if (kind === "check") for (const id of ["card", "tested", "workbench", "craftplan"]) $(id).replaceChildren();
+  else if (HERE[kind]) for (const id of HERE[kind].slice(1)) { if (id !== "workbench") $(id).replaceChildren(); }
+  else $("result").replaceChildren();
   watch();
 }
 async function watch() {
@@ -256,8 +360,13 @@ async function watch() {
     poll = setTimeout(watch, 700);
   } else if (job.id !== undefined && job.id !== seen) {
     seen = job.id;
-    if (job.state === "error") $("error").textContent = job.error;
+    if (job.state === "error") $(HERE[job.kind] ? HERE[job.kind][0] : "error").textContent = job.error;
     else if (job.kind === "check") showCard(job.result);
+    else if (HERE[job.kind]) {
+      ({ test: showTest, modifiers: showModifiers, craft: showCraft })[job.kind](job.result);
+      const at = $(HERE[job.kind][1]);
+      at.scrollIntoView({ block: "nearest" });
+    }
     else {
       showCard(job.result.mine);
       $("result").replaceChildren(...(job.kind === "advise" ? showAdvice : showComparison)(job.result));
@@ -281,9 +390,11 @@ takes($("minecode"), "mine", async ids => { $("mine").value = ids[0]; if (state.
 takes($("topcode"), "top", async () => {});
 $("mine").onchange = $("fight").onchange = () => act("error", async () => { if (state.mine.length && state.pob.ok && state.job.state !== "running") await start("check"); });
 $("advise").onclick = () => act("error", () => start("advise"));
+$("test").onclick = () => act("itemerror", () => start("test", { text: $("itemtext").value }));
+$("modifiers").onclick = () => act("crafterror", () => start("modifiers", { slot: $("slot").value, base: null }));
 $("compare").onclick = () => act("error", () => start("compare"));
 $("stop").onclick = () => act("error", async () => { await api("stop", {}); await watch(); });
-for (const id of ["fight", "goal", "budget"]) {
+for (const id of ["fight", "goal", "budget", "death", "damage"]) {
   const kept = localStorage.getItem(id);
   if (kept) $(id).value = kept;
   $(id).addEventListener("change", () => localStorage.setItem(id, $(id).value));
@@ -291,7 +402,9 @@ for (const id of ["fight", "goal", "budget"]) {
 act("error", async () => {
   await load();
   if (state.job.state !== "idle") { if (state.mine.some(b => b.id === state.job.build)) $("mine").value = state.job.build; await watch(); }
-  else if (state.mine.length && state.pob.ok) await start("check");
+  if (state.job.state === "running") return;
+  if ($("card").childElementCount) return;
+  if (state.mine.length && state.pob.ok) await start("check");
 });
 </script>
 </body>

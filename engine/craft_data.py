@@ -163,7 +163,7 @@ class Reader:
         if got is None: return None
         info = self.plain(got)
         as_dict = lambda v: v if isinstance(v, dict) else {}
-        pools = {s: [self._mod(i, m, s) for i, m in as_dict(ms).items()] for s, ms in info.pop("pools").items()}
+        pools = {s: [self._mod(i, m, s) for i, m in sorted(as_dict(ms).items())] for s, ms in info.pop("pools").items()}
         rows = [l for l in raw.replace("\r", "").split("\n") if l.strip()]
         at = next((i for i, l in enumerate(rows) if l.startswith("Implicits: ")), None)
         if at is None: return None

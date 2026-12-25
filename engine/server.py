@@ -13,11 +13,13 @@ from pathlib import Path
 from . import report
 from .compare import decode, measure, prepare, compare
 from .advisor import advise
-from .free_fixes import GOALS, PARRY_EVERY
+from .craft_plan import link as craft_link
+from .free_fixes import DEATHS, GOALS, HITS, PARRY_EVERY, aim
 from .library import Library
 from .market import market
 from .pob import find_pob
 from .prices import Seen, read as read_price
+from .workshop import GEAR, LEVEL, LONGEST, MOST, Bench, places
 
 TESTED = "0.27.0"        # the Path of Building version the numbers were checked with
 LARGEST = 8_000_000      # bytes in one request: dozens of codes
@@ -43,23 +45,41 @@ def card(xml, parry_every, tell):
     b = measure("you", ready, "balanced", parry_every, enemy)
     if b.error: raise ValueError(f"Path of Building could not calculate this build: {b.error}")
     b.switched = switched
-    return ready, report.build(b)
+    return ready, report.build(b) | {"places": places(b.about)}
 
 
-def calculate(kind, xml, others, goal, parry_every, budget, seen, found, tell, keep):
-    """keep(x) hands back what the next calculation can reuse as `found`."""
+def calculate(kind, xml, others, goal, parry_every, budget, seen, found, more, tell, keep):
+    """keep(x) hands back what the next calculation can reuse as `found`. more: what the workbench was asked."""
+    damage = (goal or "").split("/")[2:]
+    damage = damage[0] if damage else ""
     if kind == "check":
         return card(xml, parry_every, tell)[1]
     tell("Looking up today's prices")
     prices = market()
     rate = prices.price("Divine Orb")
     if kind == "compare":
-        return report.comparison(compare(xml, others, goal, parry_every, prices, tell, seen), rate, goal, seen=seen)
+        return report.comparison(compare(xml, others, goal, parry_every, prices, tell, seen), rate, goal, seen=seen, damage=damage)
+    if kind in ("test", "modifiers"): return workbench(kind, xml, goal, parry_every, more, prices, rate, seen, damage, tell)
     if not rate: raise ValueError("No prices could be loaded from poe.ninja. Check your internet connection and try again.")
+    if kind == "craft": return workbench(kind, xml, goal, parry_every, more, prices, rate, seen, damage, tell)
     ready, mine, ideas = found or (*card(xml, parry_every, tell), None)
     a = advise(ready, [budget * rate], goal or "balanced", {"market": prices}, parry_every, tell=tell, seen=seen, found=ideas)
     if not found: keep((ready, mine, a.found))
-    return report.advice(a, rate, seen) | {"mine": mine}
+    return report.advice(a, rate, seen, damage) | {"mine": mine}
+
+
+def workbench(kind, xml, goal, parry_every, more, prices, rate, seen, damage, tell):
+    tell("Path of Building is calculating your build")
+    bench = Bench(prepare(xml)[0], goal, parry_every)
+    if kind == "test":
+        tell("Trying the item on")
+        return report.test(bench.test(more["text"], prices), damage)
+    if kind == "modifiers":
+        tell("Trying every modifier on your build")
+        return report.modifiers(bench.modifiers(more["slot"], more["base"], more["level"]), damage)
+    tell("Working out the cheapest way to craft it")
+    c, item, finished = bench.plan(more["slot"], more["base"], more["level"], more["wants"], more["need"], prices)
+    return report.crafting(c, item, finished, rate, craft_link, seen, damage)
 
 
 def _child(pipe, args):
@@ -211,9 +231,27 @@ class Handler(BaseHTTPRequestHandler):
         self.server.job.stop()
         return {}
 
+    def asked(self, kind, data):
+        """What the workbench needs, checked."""
+        if kind == "test":
+            text = str(data.get("text") or "")
+            if not text.strip(): raise BadRequest("Paste an item first.")
+            if len(text) > LONGEST: raise BadRequest("That is too long for one item. Copy a single item.")
+            return {"text": text}
+        if kind not in ("modifiers", "craft"): return None
+        slot, base, level, wants = str(data.get("slot")), data.get("base"), int(data.get("level") or LEVEL), data.get("wants") or []
+        if slot not in GEAR and not re.fullmatch(r"Jewel \d{1,6}", slot): raise BadRequest("Pick one of your item slots.")
+        if base is not None and not re.fullmatch(r"[^\n\r]{1,60}", str(base)): raise BadRequest("unknown base")
+        if not 1 <= level <= 100: raise BadRequest("The item level must be between 1 and 100.")
+        if not isinstance(wants, list) or not all(isinstance(w, dict) and isinstance(w.get("id"), str) for w in wants): raise BadRequest("unknown modifier")
+        if kind == "craft" and not 1 <= len(wants) <= MOST: raise BadRequest(f"Pick 1 to {MOST} modifiers.")
+        return {"slot": slot, "base": base, "level": level, "wants": [(w["id"], bool(w.get("must"))) for w in wants], "need": int(data.get("need") or 0) or None}
+
     def run(self, data):
-        kind, library = choice(data.get("kind"), ("check", "compare", "advise"), "calculation"), self.server.library
+        kind, library = choice(data.get("kind"), ("check", "compare", "advise", "test", "modifiers", "craft"), "calculation"), self.server.library
         goal = choice(data.get("goal"), (None, *GOALS), "goal")
+        goal = aim(goal or ("" if kind == "compare" else "balanced"), choice(data.get("death") or "", DEATHS, "way to die"),
+                   choice(data.get("damage") or "", ("", *HITS), "damage type"))
         budget = float(data.get("budget") or 0)
         if not 0 <= budget <= 1e6: raise BadRequest("The budget must be a number of Divine Orbs.")
         xml = library.read(data.get("build"))
@@ -224,7 +262,7 @@ class Handler(BaseHTTPRequestHandler):
             if not others: raise BadRequest("Add at least one other build to compare with.")
         parry_every, job = None if data.get("opener") else PARRY_EVERY, self.server.job
         what = hashlib.sha256(xml).hexdigest(), goal, parry_every
-        args = (xml, others, goal, parry_every, budget, Seen(self.server.seen.path), job.reuse(what) if kind == "advise" else None)
+        args = (xml, others, goal, parry_every, budget, Seen(self.server.seen.path), job.reuse(what) if kind == "advise" else None, self.asked(kind, data))
         if not job.start(kind, data["build"], args, what): raise BadRequest("Something is still being calculated.")
         return {}
 

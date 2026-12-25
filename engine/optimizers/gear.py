@@ -87,11 +87,11 @@ class Gear:
         self.slots = list(options.get("slots") or SLOTS)
         self.base = _measure(finder, {})
         self.ignores = self.ignores_requirements({})
-        self.weights = ff.GOALS[finder.goal]
+        self.weights, self.killer = ff.weights(finder.goal)
         self.objectives = {"best overall": self.weights, "weakest hit": (0.1, 0.2, 0.7)}
         self.needs = self.requirements()
         self.zero = self.vector(self.base)
-        self.weak = min(range(2, 7), key=lambda i: self.zero[i])
+        self.weak = 2 + ff.HITS.index(self.killer) if self.killer else min(range(2, 7), key=lambda i: self.zero[i])
         self.stats_known = {k for k, _ in self.lua.trade_stats().items()}
 
     def measure(self, sets):
@@ -136,7 +136,10 @@ class Gear:
 
     def points(self, v, w):
         z = self.zero
-        return w[0] * (v[0] - z[0]) + w[1] * (v[1] - z[1]) + w[2] * (min(v[2:7]) - min(z[2:7]))
+        return w[0] * (v[0] - z[0]) + w[1] * (v[1] - z[1]) + w[2] * (self.hit(v) - self.hit(z))
+
+    def hit(self, v):
+        return v[self.weak] if self.killer else min(v[2:7])
 
     # -- rares -----------------------------------------------------------------------------------
 
@@ -384,7 +387,7 @@ class Gear:
         for u in found:
             v = self.vector(u["stats"])
             u["score"], u["legal"] = self.score(u["stats"]), self.legal(u["stats"], {u["slot"]: u["text"]})
-            u["promise"] = sum(max(0.0, w * min(1.0, a - b)) for w, a, b in zip(self.weights, (v[0], v[1], min(v[2:7])), (self.zero[0], self.zero[1], min(self.zero[2:7]))))
+            u["promise"] = sum(max(0.0, w * min(1.0, a - b)) for w, a, b in zip(self.weights, (v[0], v[1], self.hit(v)), (self.zero[0], self.zero[1], self.hit(self.zero))))
         return found
 
     @staticmethod

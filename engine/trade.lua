@@ -41,7 +41,14 @@ end
 function trade.read(raw)
   local item, lines = new("Item"):Item(raw), {}
   for i, m in ipairs(item.explicitModLines) do lines[i] = itemLib.applyRange(m.line, m.range or 0.5, 1) end
-  return { name = item.title or item.name, base = item.baseName, unique = item.rarity == "UNIQUE", lines = lines }
+  local passives = {}
+  -- Only Megalomaniac's passives make it what it is; on an amulet they are an anoint, which anyone can change.
+  local own = item.title == "Megalomaniac"
+  for _, l in ipairs(own and #item.enchantModLines > 0 and item.enchantModLines or own and item.explicitModLines or {}) do
+    local node = build.spec.tree.notableMap[(l.line:match("^Allocates (.+)$") or ""):lower()]
+    if node then passives[#passives + 1] = tostring(node.id) end
+  end
+  return { name = item.title or item.name, passives = passives, base = item.baseName, unique = item.rarity == "UNIQUE", lines = lines }
 end
 
 return trade

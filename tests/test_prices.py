@@ -87,6 +87,13 @@ class ExactTest(unittest.TestCase):
         self.assertEqual(len(self.ids(nothing)), 1)
         self.assertEqual(label(two), "Prism of Belief")
 
+    def test_megalomaniac_is_searched_by_its_passives(self):
+        lines = ("Allocates Fortified Flask", "Allocates Trusted Partner")
+        want = [f"enchant.stat_2954116742|{n}" for n in (29875, 7553)]
+        worn = "Rarity: UNIQUE\nMegalomaniac\nDiamond\nImplicits: 2\n" + "\n".join("{enchant}" + l for l in lines) + "\nCorrupted"
+        for text in (self.text("Megalomaniac", "Diamond", *lines), worn):
+            self.assertEqual([f["id"] for s in decode(self.exact.link(text))["stats"] for f in s["filters"]], want)
+
     def test_others(self):
         self.assertTrue({"Morior Invictus", "Mageblood", "Megalomaniac", "Voices"} <= set(self.exact.versions))
         self.assertNotIn("Kaom's Heart", self.exact.versions)

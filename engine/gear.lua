@@ -126,6 +126,58 @@ function gear.bases(slot, types, have)
   return out
 end
 
+-- Can this item go in this slot? The off-hand is the one PoB leaves to its item picker.
+local function fits(item, slot)
+  local base, tab = item.base, build.itemsTab
+  if slot == "Weapon 2" then
+    return ((base.tags.onehand or base.tags.twohand or base.armour or base.type == "Quiver")
+      and not ({ Helmet = 1, Gloves = 1, Boots = 1, ["Body Armour"] = 1 })[base.type]) and true or false
+  end
+  return tab:IsItemValidForSlot(item, slot, tab.activeItemSet) and true or false
+end
+function gear.fits(raw, slot)
+  local item = new("Item"):Item(raw)
+  return item.base ~= nil and fits(item, slot)
+end
+-- The item with the usual sockets if it has none yet and can get them. Second result: how many were added.
+function gear.socketed(raw)
+  local item = new("Item"):Item(raw)
+  local want = (item.type == "Body Armour" or item.base.tags.twohand) and 2 or 1
+  if item.corrupted or item.mirrored or item.sanctified or (item.itemSocketCount or 0) > 0 or (item.base.socketLimit or 0) < want then return raw, 0 end
+  item.itemSocketCount, item.sockets, item.runes = want, {}, {}
+  for i = 1, want do item.sockets[i], item.runes[i] = { group = i - 1 }, "None" end
+  item:UpdateRunes(); item:BuildModList()
+  return item:BuildRaw(), want
+end
+-- Names of the bases this character could put in a slot, best level first.
+function gear.names(slot)
+  local out, seen = {}, {}
+  for _, b in pairs(build.data.itemBases) do
+    local name = b.name
+    if name and not seen[name] and not b.hidden and not b.tags.runeforged and not b.tags.not_for_sale and b.type ~= "Flask" and b.type ~= "Charm" and (b.req.level or 0) <= build.characterLevel then
+      local item = new("Item"):Item("Rarity: NORMAL\n" .. name .. "\nImplicits: 0")
+      if item.base and fits(item, slot) then seen[name] = true; out[#out + 1] = { name = name, level = b.req.level or 0, kind = kind(b) } end
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.level ~= b.level then return a.level > b.level end
+    return a.name < b.name
+  end)
+  return out
+end
+-- A rare of this base without modifiers, with the quality, sockets and runes of what is worn there. nil: unknown base.
+function gear.blank(slot, name, level)
+  local base = new("Item"):Item("Rarity: NORMAL\n" .. name .. "\nImplicits: 0").base
+  if not base then return nil end
+  local text, n = { "Rarity: RARE", "New Item", name, "Item Level: " .. level, "Implicits: 0" }, 0
+  for line in (base.implicit or ""):gmatch("[^\n]+") do n = n + 1; text[#text + 1] = rolled(line) end
+  text[5] = "Implicits: " .. n
+  local item = new("Item"):Item(table.concat(text, "\n"))
+  if not item.base then return nil end
+  dress(item, worn(slot))
+  return item:BuildRaw()
+end
+
 -- Affixes that can roll on this base for this character: { group, type, tiers = { best first } }.
 -- genesis = "minion" or "caster" for those that only Breach's Genesis Tree can give.
 function gear.affixes(raw)

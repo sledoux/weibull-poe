@@ -77,7 +77,8 @@ class AccessTest(ServerCase):
     def test_mistakes_are_explained(self):
         for path, data in (("/api/add", {"text": "hello", "where": "mine"}), ("/api/add", {"text": code("bow"), "where": "../x"}),
                            ("/api/run", {"kind": "check", "build": "../../README.md"}), ("/api/run", {"kind": "rm"}),
-                           ("/api/run", {"kind": "advise", "budget": "lots"})):
+                           ("/api/run", {"kind": "advise", "budget": "lots"}), ("/api/run", {"kind": "check", "death": "boredom"}),
+                           ("/api/run", {"kind": "check", "damage": "Silly"})):
             status, body = self.ask(path, data)
             self.assertEqual(status, 400); self.assertTrue(json.loads(body)["error"])
         self.assertEqual(self.ask("/api/nothing", {})[0], 404)
@@ -96,6 +97,30 @@ class AccessTest(ServerCase):
     def test_missing_path_of_building_is_reported(self):
         with mock.patch.object(module, "find_pob", side_effect=FileNotFoundError):
             self.assertEqual(self.call("/api/state")["pob"], {"ok": False})
+
+
+class WorkbenchTest(ServerCase):
+    """Test an item, look at modifiers, craft: the way the page asks for them."""
+    def test_all(self):
+        with mock.patch.dict("os.environ"):
+            mine = self.call("/api/add", {"text": code("bow"), "where": "mine"})["ids"][0]
+            def run(kind, **more):
+                self.call("/api/run", {"kind": kind, "build": mine, "death": "one", "damage": "Physical", **more})
+                return self.finish()["result"]
+            card = run("check")
+            self.assertIn("Boots", [p["slot"] for p in card["places"]])
+            boots = "Item Class: Boots\nRarity: Rare\nX\nRawhide Boots\n--------\nItem Level: 82\n--------\n+150 to maximum Life\n~b/o 1 divine"
+            t = run("test", text=boots)
+            self.assertEqual(len(t["places"]), 1); self.assertGreater(t["places"][0]["after"]["ehp"], 0)
+            m = run("modifiers", slot="Boots", base=None)
+            self.assertIn("Movement Speed", m["modifiers"][0]["text"]); self.assertTrue(m["modifiers"][0]["useful"])
+            life = next(x for x in m["modifiers"] if "to maximum Life" in x["text"] and len(x["tiers"]) > 3)
+            self.assertTrue(life["useful"]); self.assertGreater(life["effect"]["ehp"], 0)
+            c = run("craft", slot="Boots", base=m["base"], level=82, need=1, wants=[{"id": life["tiers"][2]["id"], "must": True}])
+            for k in ("average", "steps", "materials", "item", "finished"): self.assertTrue(c[k], k)
+            for bad in ({"wants": []}, {"slot": "../x", "wants": [{"id": "x"}]}, {"wants": ["x"]}, {"wants": [{"id": "x"}], "level": 1000}):
+                self.assertEqual(self.ask("/api/run", {"kind": "craft", "build": mine, "slot": "Boots", "base": m["base"], **bad})[0], 400)
+            self.assertEqual(self.ask("/api/run", {"kind": "test", "build": mine, "text": " "})[0], 400)
 
 
 class RunTest(ServerCase):

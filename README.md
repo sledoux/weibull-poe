@@ -21,6 +21,7 @@ own calculation engine, run headless and read-only from your existing install.
 - [x] An advisor that compares them all and picks the best plan for a budget
 - [ ] Budget planner
 - [x] Comparison with builds you copy, such as top players' on poe.ninja, trying their choices on yours
+- [x] Try on any item you copy, and plan a craft for any slot, on the page
 - [x] A page in your browser for all of this, set up by double-clicking one file
 
 ## Get started (Windows)
@@ -29,6 +30,14 @@ own calculation engine, run headless and read-only from your existing install.
 2. On this page press **Code**, then **Download ZIP**, and unpack it anywhere.
 3. Double-click `Weibull.bat`. The first time, it sets itself up; then Weibull opens in your browser.
 4. Paste your Path of Building code and press **Find upgrades**, or add other players' codes and press **Compare**.
+
+On the same page you can also:
+
+- say **what usually kills you** (one big hit or many quick ones, and the kind of damage), so upgrades aim at that;
+- **test an item**: paste one you copied in the game or on the trade site to see what it does for your build;
+- **craft an item**: pick a slot, see which modifiers help your build most, choose the ones you want, and get the cheapest
+  way to make it, what it costs on average and in a bad run, and what a finished one should cost to be the better deal.
+  Crafting odds are community estimates; the game does not publish them.
 
 Everything runs on your computer and your builds are never uploaded; only item prices are downloaded. Weibull was checked
 with Path of Building 0.27.0. Set `POB_DIR` if yours is not in its default folder.

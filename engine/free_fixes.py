@@ -19,6 +19,8 @@ from .pob import Pob
 
 GOALS = {"offense": (0.70, 0.15, 0.15), "balanced": (0.40, 0.30, 0.30), "defense": (0.10, 0.45, 0.45)}
 HITS = ["Physical", "Fire", "Cold", "Lightning", "Chaos"]
+# What usually kills the player moves survival between the two ways it is measured: (share of effective HP, of the biggest hit).
+DEATHS = {"": (0.5, 0.5), "one": (0.15, 0.85), "many": (0.85, 0.15)}
 SLOTS = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots"]
 MAX_POINTS = 5     # longest passive path / largest refund considered
 SHORTLIST = 25     # candidates per kind re-tested after each applied change
@@ -39,9 +41,22 @@ def summary(stats):
             "weakest": min(hits, key=hits.get), "weakest_hit": min(hits.values()), "hits": hits}
 
 
+def aim(goal, death="", damage=""):
+    """A goal that also says what kills the player: death is a key of DEATHS, damage one of HITS or "" for whatever is weakest."""
+    return "/".join((goal, death, damage)) if death or damage else goal
+
+
+def weights(goal):
+    """((damage, effective HP, biggest hit), damage type that hit is of or "")"""
+    name, death, damage = (goal.split("/") + ["", ""])[:3]
+    offence, *rest = GOALS[name]
+    return (offence, *(sum(rest) * share for share in DEATHS[death])), damage
+
+
 def score(new, old, goal):
     """Weighted log gain, so +10% then +10% scores the same as +21% at once."""
-    a, b, w = summary(new), summary(old), GOALS[goal]
+    a, b, (w, damage) = summary(new), summary(old), weights(goal)
+    if damage: a["weakest_hit"], b["weakest_hit"] = a["hits"][damage], b["hits"][damage]
     ratio = lambda k: log(max(a[k], 1e-9) / b[k]) if b[k] > 0 else 0.0
     return w[0] * ratio("dps") + w[1] * ratio("ehp") + w[2] * ratio("weakest_hit")
 

@@ -18,9 +18,10 @@ def money(ex, rate):
     return f"{ex / rate:.2g} div" if rate and ex >= rate else f"{ex:.2g} ex" if ex < 10 else f"{ex:.0f} ex"
 
 
-def effect(after, before):
-    """Percent change of each number, or None when there was nothing to compare with."""
+def effect(after, before, damage=""):
+    """Percent change of each number, or None when there was nothing to compare with. damage: a type of hit the player asked about."""
     out = {k: 100 * (after[k] / before[k] - 1) if before[k] else None for k in ("dps", "ehp", "weakest_hit")}
+    if damage and damage != before["weakest"]: out["killer"] = [damage, 100 * (after["hits"][damage] / before["hits"][damage] - 1)]
     return out | {"weakest": after["weakest"]}
 
 
@@ -43,28 +44,28 @@ def lookup(key, name, link, seen):
              "on": time.strftime("%d %b", time.localtime(e["at"]))}}
 
 
-def proposal(p, rate, seen=None, worth=None):
+def proposal(p, rate, seen=None, worth=None, damage=""):
     cost, seen = p.cost, seen or Seen()
     searches = [lookup(k, label(l), l, seen) for k, l in zip(keys(p), p.links)] or \
         ([lookup(keys(p)[0], p.title, None, seen)] if cost.likely is None or cost.basis == "the price you saw" else [])
     price = money(cost.likely, rate)
     if price and cost.high > cost.low: price += f" ({money(cost.low, rate)} to {money(cost.high, rate)})"
     return {"title": p.title, "source": p.source, "price": price, "basis": cost.basis if cost.likely else None,
-            "chance": None if p.chance >= 0.995 else 100 * p.chance, "effect": effect(p.after, p.before),
+            "chance": None if p.chance >= 0.995 else 100 * p.chance, "effect": effect(p.after, p.before, damage),
             "how": p.how, "searches": searches, "doubts": p.doubts, "worth": worth and money(worth, rate),
             "extra": money(cost.low, rate) if cost.likely is None and cost.low else None}
 
 
-def advice(a, rate, seen=None):
+def advice(a, rate, seen=None, damage=""):
     def plan(p):
-        return {"budget": p.budget / rate, "spent": money(p.spent, rate), "left": max(0, p.budget - p.spent) / rate, "steps": [proposal(s, rate, seen) for s in p.steps],
-                "effect": effect(p.after, p.before)}
-    return {"plans": [plan(p) for p in a.plans], "check": [proposal(p, rate, seen, worth) for p, worth in a.check], "fresh": FRESH,
-            "your_call": [proposal(p, rate, seen) for p in a.your_call[:6]], "failed": sorted(a.failed), "basis": a.market.basis(),
+        return {"budget": p.budget / rate, "spent": money(p.spent, rate), "left": max(0, p.budget - p.spent) / rate, "steps": [proposal(s, rate, seen, damage=damage) for s in p.steps],
+                "effect": effect(p.after, p.before, damage)}
+    return {"plans": [plan(p) for p in a.plans], "check": [proposal(p, rate, seen, worth, damage) for p, worth in a.check], "fresh": FRESH,
+            "your_call": [proposal(p, rate, seen, damage=damage) for p in a.your_call[:6]], "failed": sorted(a.failed), "basis": a.market.basis(),
             "rate": rate}
 
 
-def comparison(c, rate, goal=None, top=6, seen=None):
+def comparison(c, rate, goal=None, top=6, seen=None, damage=""):
     seen = seen or Seen()
     group = c.alike or c.others
     number = {id(b): i for i, b in enumerate(c.others, 1)}
@@ -72,7 +73,7 @@ def comparison(c, rate, goal=None, top=6, seen=None):
     for title, of in (("Notable passives", lambda b: b.notables()), ("Unique items", lambda b: b.uniques()),
                         ("Skills", lambda b: b.gems()), (f"Supports for {what(c.mine.family)}", lambda b: b.supports(c.mine.skill))):
         if found := common(c.mine, group, of): shared.append({"title": title, "things": found[:15]})
-    ideas = [{"title": i.change.title, "kind": i.kind, "price": money(i.price, rate), "effect": effect(i.after, c.mine.stats),
+    ideas = [{"title": i.change.title, "kind": i.kind, "price": money(i.price, rate), "effect": effect(i.after, c.mine.stats, damage),
               "versions": i.versions, "searches": [lookup(key(i.link), label(i.link), i.link, seen)] if i.link else [],
               "users": sorted({number[id(b)] for b in i.users}), "gains": i.change.gains[:8], "issues": i.issues,
               "doubts": i.change.doubts} for i in c.ideas]
@@ -84,3 +85,41 @@ def comparison(c, rate, goal=None, top=6, seen=None):
             "failed": [b.name for b in c.failed], "offence": c.offence and 100 * c.offence, "defence": c.defence and 100 * c.defence,
             "advice": ADVICE[c.goal] if c.alike else None, "few": len(c.alike) < 3, "goal": goal or c.goal,
             "group": len(group), "enough": 100 * ENOUGH, "shared": shared, "ready": pick(True), "fix": pick(False)}
+
+
+# -- the workbench (engine/workshop.py) ----------------------------------------------------------
+
+STEPS = 14  # cases of a craft worth reading; the rest hardly ever come up
+
+
+def trial(t, damage=""):
+    """One item in one place."""
+    return {"slot": t["slot"], "effect": effect(t["after"], t["before"], damage), "after": {k: t["after"][k] for k in ("dps", "ehp", "weakest", "weakest_hit")},
+            "steps": t["steps"], "as_is": t["as_is"] and effect(t["as_is"], t["before"], damage), "problems": t["problems"], "better": t["score"] > 0}
+
+
+def test(found, damage=""):
+    return {"places": [trial(t, damage) for t in found["places"]], "unread": found["unread"]}
+
+
+def modifiers(found, damage=""):
+    speed = lambda m: "increased Movement Speed" in m["text"] and not m["special"]  # the numbers do not show what it is worth
+    keep = ("id", "side", "text", "tiers", "unread", "special")
+    return {k: found[k] for k in ("slot", "named", "base", "level", "bases", "limit")} | {
+        "modifiers": [{k: m[k] for k in keep} | {"useful": m["score"] > 0.002 or speed(m), "speed": speed(m), "effect": effect(m["after"], found["before"], damage)} for m in sorted(found["modifiers"], key=lambda m: not speed(m))]}
+
+
+def crafting(c, item, finished, rate, link, seen=None, damage=""):
+    """A craft_plan.Craft, with the finished item tried on the build and the search for one."""
+    seen, tell = seen or Seen(), lambda ex: money(ex, rate)
+    listed = f"PoE2DB's community estimates cover {100 * c.known:.0f}% of the modifiers on this base." if c.known is not None else \
+        "Nobody has estimated the odds for this base, so every modifier is taken to be equally likely."
+    return {"base": c.base.info["base"], "level": c.base.item.level, "goal": [{"text": w.name, "side": w.side, "must": w.must} for w in c.wants],
+            "need": c.planner.need, "average": tell(c.average), "half": tell(c.chance_cost(.5)), "bad": tell(c.chance_cost(.9)),
+            "low": tell(c.low), "high": tell(c.high), "spread": c.high > 1.05 * c.low, "settled": c.planner.converged,
+            "plain": tell(c.planner.base_price), "one": len(c.wants) > 4, "odds": listed,
+            "steps": [{"state": c.said.describe(s), "do": act, "times": n} for s, act, n in sorted(c.visits, key=lambda v: -v[2])[:STEPS] if n >= 0.05],
+            "materials": [[name, n] for name, n in sorted(c.used.items(), key=lambda kv: -kv[1]) if n >= 0.05],
+            "halfway": [{"worth": tell(worth), "rest": tell(rest), "first": first, "what": c.planner.describe(s), "link": link(c.planner, s, c.market.league)}
+                        for worth, rest, first, s in c.offers(4)],
+            "finished": lookup(key(finished), f"finished {label(finished)[2:]}", finished, seen), "item": item and trial(item, damage)}
