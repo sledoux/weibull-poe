@@ -3,22 +3,11 @@
 On poe.ninja, filter the builds like yours, open a few characters and press the button that copies their Path of Building
 code; each lands here as a file for scripts/compare.py. Only PoE2 build codes are kept: anything else you copy is ignored
 and never stored. Nothing is sent or downloaded."""
-import hashlib, re, sys, time, tkinter
+import sys, time, tkinter
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from engine.compare import decode
-
-
-def save(xml, folder):
-    """The new file, or None if this build is already there."""
-    get = lambda k: (re.search(rb'<Build [^>]*\b' + k + rb'="([^"]*)"', xml) or [b"", b"unknown"])[1].decode("utf-8", "replace")
-    kind = get(b"ascendClassName") if get(b"ascendClassName") not in ("None", "unknown") else get(b"className")
-    name = re.sub(r"[^\w-]+", "-", f"{kind}-{get(b'level')}") + "-" + hashlib.sha256(xml).hexdigest()[:6]
-    path = Path(folder) / f"{name}.xml"
-    if path.exists(): return None
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(xml)
-    return path
+from engine.library import save
 
 
 if __name__ == "__main__":

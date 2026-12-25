@@ -9,12 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from engine.compare import ENOUGH, SHOWN, common, compare, read
 from engine.free_fixes import GOALS, PARRY_EVERY, WORKERS
 from engine.market import market
-
-NAMES = {"EnergyShield": "Energy Shield", "EffectiveBlockChance": "Block %", "FireResist": "Fire res", "ColdResist": "Cold res",
-         "LightningResist": "Lightning res", "ChaosResist": "Chaos res", "EffectiveMovementSpeedMod": "Move speed", "SpiritUnreserved": "Free Spirit"}
-ADVICE = {"offense": "Your damage lags further behind than your survival: work on damage first.",
-          "defense": "Your survival lags further behind than your damage: work on defences first.",
-          "balanced": "Your damage and survival are in step with each other: improve both."}
+from engine.report import ADVICE, NAMES
 
 
 def number(x):

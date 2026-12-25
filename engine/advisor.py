@@ -14,6 +14,8 @@ from .optimizers import load_all
 from .pricing import fill_in
 
 STEPS = 12
+ABOUT = {"runes": "runes and item quality", "tree and jewels": "passives and jewels", "gear": "gear and uniques",
+         "skills": "skills and support gems", "crafting": "what you could craft"}
 SURE = 0.8  # gambles below this chance are the player's call
 
 
@@ -126,7 +128,8 @@ def choose(finder, proposals, budgets):
     return plans
 
 
-def advise(xml, budgets, goal="balanced", options=None, parry_every=PARRY_EVERY, keep=5):
+def advise(xml, budgets, goal="balanced", options=None, parry_every=PARRY_EVERY, keep=5, tell=lambda text: None):
+    """tell(text) is called as the work moves on, for showing progress."""
     options, seconds, failed, everything = dict(options or {}), {}, {}, []
     prices = options.setdefault("market", market())
     options.setdefault("league", prices.league or "Standard")
@@ -134,6 +137,7 @@ def advise(xml, budgets, goal="balanced", options=None, parry_every=PARRY_EVERY,
         finder = Finder(xml, goal, parry_every, pool)
         specialists = [("runes", runes)] + [(m.NAME, m.propose) for m in load_all()]
         for name, propose in specialists:
+            tell(f"Looking at {ABOUT.get(name, name)}")
             t = time.perf_counter()
             try:
                 everything += propose(finder, options)
@@ -143,6 +147,7 @@ def advise(xml, budgets, goal="balanced", options=None, parry_every=PARRY_EVERY,
             check = finder.pob.equip()[0]["FightDPS"]
             if abs(check - finder.base[0]["FightDPS"]) > 1e-6 * max(1, check):
                 raise RuntimeError(f"{name} changed the build")
+        tell("Choosing what is worth your money")
         fill_in(everything, prices)
         price = options.get("prices") or {}
         for p in everything:

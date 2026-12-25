@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weibull</title>
+<style>
+:root { color-scheme: light dark; --bg:#f4f5f2; --card:#fff; --ink:#1d2321; --soft:#5a6561; --line:#d8ddd8; --accent:#1b6b5a; --on:#fff; --up:#1b6b3a; --down:#a8321f; --warn:#805300; }
+@media (prefers-color-scheme: dark) { :root { --bg:#131716; --card:#1c2220; --ink:#e6ebe8; --soft:#a0aca7; --line:#36403c; --accent:#6cc9b1; --on:#0e1513; --up:#7ed39a; --down:#f29a88; --warn:#e6b760; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 24px 16px 80px; }
+header { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px; margin-bottom:16px; }
+h1 { font-size:28px; margin:0; } h2 { font-size:20px; margin:0 0 8px; } h3 { font-size:16px; margin:24px 0 8px; }
+p { margin:0 0 12px; max-width:70ch; } .soft { color:var(--soft); } small { font-size:14px; }
+section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:20px; margin-bottom:16px; }
+textarea, select, input[type=number] { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--soft); border-radius:6px; padding:8px; }
+textarea { width:100%; height:64px; resize:vertical; } input[type=number] { width:110px; } select { max-width:100%; }
+button { font:inherit; font-weight:600; border:1px solid var(--accent); background:var(--accent); color:var(--on); border-radius:6px; padding:9px 16px; cursor:pointer; }
+button.plain { background:none; color:var(--accent); } button.small { padding:2px 10px; font-size:14px; }
+button:disabled { opacity:.5; cursor:default; }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.row { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:end; margin:12px 0; }
+label.field { display:grid; gap:4px; font-size:14px; color:var(--soft); } label.field > * { font-size:16px; color:var(--ink); }
+.numbers { display:flex; flex-wrap:wrap; gap:8px 32px; margin:12px 0; } .numbers b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+.scroll { overflow-x:auto; } table { border-collapse:collapse; font-variant-numeric:tabular-nums; } th, td { padding:5px 14px 5px 0; text-align:right; white-space:nowrap; border-bottom:1px solid var(--line); }
+th:first-child, td:first-child { text-align:left; } thead th { color:var(--soft); font-weight:600; }
+ul.builds { list-style:none; padding:0; margin:8px 0; } ul.builds li { display:flex; gap:12px; align-items:center; padding:4px 0; }
+.idea { border-top:1px solid var(--line); padding:12px 0; } .idea .head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:2px 16px; } .idea .head b { overflow-wrap:anywhere; }
+.price { white-space:nowrap; color:var(--soft); } .effect { display:flex; flex-wrap:wrap; gap:2px 18px; font-size:15px; }
+.up { color:var(--up); } .down { color:var(--down); } .warn { color:var(--warn); }
+.idea ul { margin:4px 0; padding-left:20px; font-size:15px; } details { margin:4px 0; } summary { cursor:pointer; color:var(--accent); }
+a { color:var(--accent); } .error { color:var(--down); font-weight:600; } .error:empty { display:none; }
+#working { position:fixed; bottom:12px; left:50%; transform:translateX(-50%); width:min(928px, calc(100% - 32px)); margin:0; padding:12px 20px; box-shadow:0 4px 20px #0006; z-index:1; display:flex; justify-content:space-between; align-items:center; gap:12px; border-color:var(--accent); }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>Weibull</h1><span class="soft">Find the weakest link in your Path of Exile 2 build.</span></header>
+<section id="nopob" hidden>
+  <h2>Install Path of Building first</h2>
+  <p>Weibull uses it to calculate your build. Get <a href="https://pathofbuilding.community/" target="_blank" rel="noopener noreferrer">Path of Building Community for PoE2</a> (free), then reload this page.</p>
+</section>
+<p id="version" class="warn" hidden></p>
+
+<section>
+  <h2>Your build</h2>
+  <p>In Path of Building, open your character, go to <b>Import/Export Build</b>, press <b>Generate</b>, then <b>Copy</b>. Paste the code here.</p>
+  <textarea id="minecode" aria-label="Your Path of Building code" placeholder="Paste your code here" spellcheck="false"></textarea>
+  <p id="mineerror" class="error" role="alert"></p>
+  <div class="row" id="pickrow"><label class="field">Saved builds<select id="mine"></select></label></div>
+  <div id="card"></div>
+</section>
+
+<section>
+  <h2>How you play</h2>
+  <div class="row">
+    <label class="field">Judge damage over<select id="fight"><option value="long">a long boss fight</option><option value="opener">one parry, then a burst</option></select></label>
+    <label class="field">I want more<select id="goal"><option value="balanced">of both</option><option value="offense">damage</option><option value="defense">survival</option></select></label>
+    <label class="field">Budget (Divine Orbs)<input id="budget" type="number" min="0" step="any" value="10"></label>
+  </div>
+  <button id="advise">Find upgrades</button>
+  <p class="soft" style="margin-top:8px"><small>Tries passives, jewels, items, gems, runes and crafts on your build. This takes a few minutes.</small></p>
+</section>
+
+<section>
+  <h2>Compare with top builds</h2>
+  <p>On <a href="https://poe.ninja/poe2/builds" target="_blank" rel="noopener noreferrer">poe.ninja</a>, open 3 to 6 characters that use your main skill, copy each one's Path of Building code, and paste them here one after another.</p>
+  <textarea id="topcode" aria-label="Other players' Path of Building codes" placeholder="Paste a code here, then the next one" spellcheck="false"></textarea>
+  <p id="toperror" class="error" role="alert"></p>
+  <ul class="builds" id="top"></ul>
+  <button id="compare">Compare</button>
+</section>
+
+<section id="working" role="status" hidden><span id="progress"></span><button class="plain small" id="stop">Stop</button></section>
+<p id="error" class="error" role="alert"></p>
+<div id="result"></div>
+
+<details><summary>What do these words mean?</summary>
+  <p><b>Damage</b>: damage per second to a boss, counting your companions and minions.<br>
+  <b>Effective HP</b>: how much damage you can take in total before dying, after armour, evasion, block and resistances.<br>
+  <b>Weakest hit</b>: the largest single hit you survive, of the damage type you handle worst. This is what one-shots you.<br>
+  <b>Resistances</b>: aim for 75% fire, cold and lightning, the normal maximum.<br>
+  <b>div, ex</b>: Divine Orbs and Exalted Orbs, the currencies players trade with.</p>
+</details>
+<p class="soft" style="margin-top:16px"><small>Everything runs on this computer, and your builds are never uploaded. Only item prices are downloaded, from poe.ninja. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</small></p>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+// Builds come from strangers: their text only ever goes in as text, never as HTML.
+function h(tag, props, ...kids) {
+  const e = Object.assign(document.createElement(tag), props || {});
+  e.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
+  return e;
+}
+const num = x => typeof x === "string" ? x : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(2) + "M" : Math.abs(x) >= 1e4 ? Math.round(x / 1e3) + "k" : String(Math.round(x));
+const KINDS = { item: "Items", passive: "Passives", support: "Support gems" };
+let state = null, seen = null, poll = null;
+
+async function api(path, data) {
+  let r;
+  try {
+    r = await fetch("/api/" + path, data ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {});
+  } catch { throw Error("Weibull is not running any more. Double-click Weibull.bat to start it again."); }
+  const out = await r.json();
+  if (!r.ok) throw Error(out.error);
+  return out;
+}
+
+function change(name, v) {
+  if (v === null) return null;
+  const r = Math.abs(v) < 10 ? v.toFixed(1) : v.toFixed(0), none = Math.abs(v) < 0.05;
+  return h("span", { className: none ? "soft" : v > 0 ? "up" : "down" }, none ? `${name} same` : `${name} ${v > 0 ? "+" : ""}${r}%`);
+}
+const effect = e => h("div", { className: "effect" }, change("Damage", e.dps), change("Effective HP", e.ehp), change("Weakest hit", e.weakest_hit));
+const list = (items, cls) => items.length ? h("ul", { className: cls || "" }, items.map(x => h("li", {}, x))) : null;
+
+function proposal(p) {
+  const links = p.links.filter(l => l.startsWith("https://www.pathofexile.com/"));
+  return h("div", { className: "idea" },
+    h("div", { className: "head" }, h("b", {}, p.title), h("span", { className: "price" }, p.price || "price unknown", p.chance ? `, ${p.chance.toFixed(0)}% chance` : "")),
+    effect(p.effect), list(p.doubts, "warn"),
+    p.how.length > 0 && h("details", {}, h("summary", {}, "How to do it"), list(p.how)),
+    links.map((l, i) => h("div", {}, h("a", { href: l, target: "_blank", rel: "noopener noreferrer" }, links.length > 1 ? `Search the trade site (${i + 1})` : "Search the trade site"))));
+}
+
+function idea(i) {
+  return h("div", { className: "idea" },
+    h("div", { className: "head" }, h("b", {}, i.title), h("span", { className: "price" }, i.price ? `from ${i.price}, ` : "", `used by ${i.users.map(u => "#" + u).join(", ")}`)),
+    effect(i.effect), list([...i.issues, ...i.doubts], "warn"),
+    i.gains.length > 0 && h("details", {}, h("summary", {}, "What it gives"), list(i.gains)));
+}
+
+function numbers(b) {
+  return h("div", { className: "numbers" }, [["Damage per second", num(b.dps)], ["Effective HP", num(b.ehp)], [`Weakest hit (${b.weakest})`, num(b.weakest_hit)]]
+    .map(([k, v]) => h("div", {}, h("b", {}, v), h("small", { className: "soft" }, k))));
+}
+
+function showCard(b) {
+  $("card").replaceChildren(h("h3", {}, b.label), numbers(b),
+    h("p", { className: "soft" }, b.more.filter(m => m[1]).map(([k, v]) => `${k} ${num(v)}${/res$|speed$/.test(k) ? "%" : ""}`).join(" · ")),
+    ...(b.low.length ? [h("p", { className: "warn" }, `Below 75% resistance: ${b.low.join(", ")}. Fixing this first is usually the cheapest way to survive.`)] : []),
+    ...(b.switched ? [h("p", { className: "warn" }, `Judged on ${b.skill}, because it does far more damage than the main skill picked in Path of Building.`)] : []));
+}
+
+function showAdvice(a) {
+  const p = a.plans[0], w = a.wishlist, out = [];
+  out.push(h("section", {}, h("h2", {}, `Best plan for ${+p.budget.toFixed(2)} div`),
+    p.steps.length ? [h("p", {}, `Do these in order. Together they cost about ${p.spent}:`), effect(p.effect), p.steps.map(proposal)]
+      : h("p", {}, "Nothing with a known price helps within this budget. Look at the ideas below, or raise the budget."),
+    p.left >= 1 && a.unpriced.length > 0 && h("p", {}, `That leaves about ${Math.round(p.left)} div. The items under “Worth looking up” are where it is likely to do the most.`),
+    h("p", { className: "soft" }, h("small", {}, `Prices: ${a.basis}. 1 div = ${Math.round(a.rate)} ex.`))));
+  if (a.unpriced.length) out.push(h("section", {}, h("h2", {}, "Worth looking up"),
+    h("p", {}, "These help, but nobody lists a fixed price. Open the search to see what they cost now."), a.unpriced.map(proposal)));
+  if (a.your_call.length) out.push(h("section", {}, h("h2", {}, "Your call"),
+    h("p", {}, "Good numbers, but with a catch or a gamble that the numbers do not show."), a.your_call.map(proposal)));
+  if (w.steps.length) out.push(h("section", {}, h("h2", {}, "If everything were affordable"),
+    h("p", {}, "The best combination, including items without a known price:"), effect(w.effect), list(w.steps.map(s => `${s.title} (${s.price || "price unknown"})`))));
+  if (a.failed.length) out.push(h("p", { className: "warn" }, `Could not be checked for this build: ${a.failed.join(", ")}.`));
+  return out;
+}
+
+function showComparison(c) {
+  const all = [c.mine, ...c.others], out = [];
+  const rows = [["Damage", all.map(b => b.dps)], ["Effective HP", all.map(b => b.ehp)], ["Weakest hit", all.map(b => b.weakest_hit)], ["…of type", all.map(b => b.weakest)],
+    ...c.mine.more.map((m, i) => [m[0], all.map(b => b.more[i][1])]).filter(r => r[1].some(Boolean))];
+  out.push(h("section", {}, h("h2", {}, "Side by side"),
+    c.advice ? [h("p", {}, h("b", {}, c.advice)), h("p", {}, `Next to the middle one of the builds that use ${c.mine.skill}, you have ${Math.round(c.offence)}% of the damage and ${Math.round(c.defence)}% of the survival.`),
+                c.few && h("p", { className: "warn" }, "That is few builds to judge by. Add a couple more like yours.")]
+      : h("p", { className: "warn" }, `None of these builds uses ${c.mine.skill}, so your balance cannot be judged fairly. Add some that do.`),
+    h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["", "You", ...c.others.map((_, i) => "#" + (i + 1))].map(x => h("th", { scope: "col" }, x)))),
+      h("tbody", {}, rows.map(r => h("tr", {}, h("td", {}, r[0]), r[1].map(v => h("td", {}, num(v)))))))),
+    h("ul", {}, c.others.map((b, i) => h("li", {}, `#${i + 1}: ${b.label}`, b.alike ? "" : " (another main skill: compare with care)",
+      b.ticked.length > 0 && h("span", { className: "warn" }, ` Also assumes in Path of Building: ${b.ticked.join(", ")}`)))),
+    c.failed.length > 0 && h("p", { className: "warn" }, `${c.failed.length} build(s) could not be calculated and were left out.`)));
+  if (c.shared.length) out.push(h("section", {}, h("h2", {}, "What at least half of them use and you don't"),
+    c.shared.map(s => [h("h3", {}, s.title), h("p", {}, s.things.map(([x, n]) => `${x} (${n} of ${c.group})`).join(", "))])));
+  const part = (title, text, found) => found.length && out.push(h("section", {}, h("h2", {}, title), h("p", {}, text),
+    Object.keys(KINDS).map(k => { const some = found.filter(i => i.kind === k); return some.length ? [h("h3", {}, KINDS[k]), some.map(idea)] : null; }).flat()));
+  part("Their choices that help you", "Each one was tried on your build by itself, so the gains do not simply add up.", c.ready);
+  part("Helps, with a catch", "Solve or weigh the point in yellow before you switch.", c.fix);
+  if (!c.ready.length && !c.fix.length) out.push(h("p", {}, "Nothing they do differently helps your build on its own."));
+  return out;
+}
+
+function draw() {
+  $("nopob").hidden = state.pob.ok;
+  const v = state.pob;
+  $("version").hidden = !v.ok || !v.version || v.version === v.tested;
+  $("version").textContent = `You have Path of Building ${v.version}. Weibull was checked with ${v.tested}, so if a number looks odd, trust Path of Building.`;
+  const old = $("mine").value;
+  $("mine").replaceChildren(...state.mine.map(b => h("option", { value: b.id }, `${b.label}, added ${new Date(b.saved * 1000).toLocaleDateString()}`)));
+  if (state.mine.some(b => b.id === old)) $("mine").value = old;
+  $("pickrow").hidden = !state.mine.length;
+  $("top").replaceChildren(...state.top.map(b => h("li", {}, h("span", {}, b.label),
+    h("button", { className: "plain small", ariaLabel: `Remove ${b.label}`, onclick: () => act("toperror", async () => { await api("remove", { id: b.id }); await load(); }) }, "Remove"))));
+  busy();
+}
+function busy() {
+  const run = state.job.state === "running";
+  $("advise").disabled = run || !state.mine.length || !state.pob.ok;
+  $("compare").disabled = $("advise").disabled || !state.top.length;
+  $("mine").disabled = run;
+}
+async function load() { state = await api("state"); draw(); }
+async function act(where, f) { $(where).textContent = ""; try { await f(); } catch (e) { $(where).textContent = e.message; } }
+
+async function start(kind) {
+  const data = { kind, build: $("mine").value, opener: $("fight").value === "opener", goal: kind === "check" ? null : $("goal").value, budget: +$("budget").value };
+  if (kind === "compare" && data.goal === "balanced") data.goal = null;  // let the comparison say what to work on
+  $("error").textContent = "";
+  await api("run", data);
+  if (kind === "check") $("card").replaceChildren(); else $("result").replaceChildren();
+  watch();
+}
+async function watch() {
+  clearTimeout(poll);
+  let job;
+  try { job = await api("job"); }
+  catch (e) { $("working").hidden = true; $("error").textContent = e.message; return; }
+  state.job = job; busy();
+  const run = job.state === "running";
+  $("working").hidden = !run;
+  if (run) {
+    $("progress").textContent = `${job.progress}… ${Math.floor(job.seconds / 60)}:${String(Math.floor(job.seconds % 60)).padStart(2, "0")}`;
+    poll = setTimeout(watch, 700);
+  } else if (job.id !== undefined && job.id !== seen) {
+    seen = job.id;
+    if (job.state === "error") $("error").textContent = job.error;
+    else if (job.kind === "check") showCard(job.result);
+    else {
+      showCard(job.result.mine);
+      $("result").replaceChildren(...(job.kind === "advise" ? showAdvice : showComparison)(job.result));
+      $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+  }
+}
+function takes(box, where, after) {
+  box.addEventListener("input", () => {
+    const text = box.value.trim();
+    if (!text) return;
+    act(where === "mine" ? "mineerror" : "toperror", async () => {
+      const { ids } = await api("add", { text, where });
+      box.value = "";
+      await load();
+      await after(ids);
+    });
+  });
+}
+takes($("minecode"), "mine", async ids => { $("mine").value = ids[0]; if (state.job.state !== "running") await start("check"); });
+takes($("topcode"), "top", async () => {});
+$("mine").onchange = $("fight").onchange = () => act("error", async () => { if (state.mine.length && state.pob.ok && state.job.state !== "running") await start("check"); });
+$("advise").onclick = () => act("error", () => start("advise"));
+$("compare").onclick = () => act("error", () => start("compare"));
+$("stop").onclick = () => act("error", async () => { await api("stop", {}); await watch(); });
+for (const id of ["fight", "goal", "budget"]) {
+  const kept = localStorage.getItem(id);
+  if (kept) $(id).value = kept;
+  $(id).addEventListener("change", () => localStorage.setItem(id, $(id).value));
+}
+act("error", async () => {
+  await load();
+  if (state.job.state !== "idle") { if (state.mine.some(b => b.id === state.job.build)) $("mine").value = state.job.build; await watch(); }
+  else if (state.mine.length && state.pob.ok) await start("check");
+});
+</script>
+</body>
+</html>

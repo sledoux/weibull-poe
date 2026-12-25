@@ -246,8 +246,9 @@ def prepare(xml):
     return xml, enemy, switched
 
 
-def compare(xml, others, goal=None, parry_every=PARRY_EVERY, prices=None):
-    """others: [(name, xml)]. goal None = judge ideas by what the balance suggests."""
+def compare(xml, others, goal=None, parry_every=PARRY_EVERY, prices=None, tell=lambda text: None):
+    """others: [(name, xml)]. goal None = judge ideas by what the balance suggests. tell(text) reports progress."""
+    tell(f"Measuring your build and {len(others)} other{'s' * (len(others) > 1)}")
     xml, enemy, switched = prepare(xml)
     with ProcessPoolExecutor(max(1, min(WORKERS, len(others) + 1))) as pool:
         jobs = [pool.submit(measure, n, x, "balanced", parry_every, enemy) for n, x in [("you", xml), *others]]
@@ -260,6 +261,7 @@ def compare(xml, others, goal=None, parry_every=PARRY_EVERY, prices=None):
     alike = [b for b in measured if b.skill == mine.skill]
     offence, defence, suggested = balance(mine, alike) if alike else (None, None, "balanced")
     goal = goal or suggested
+    tell("Trying their choices on your build")
     with workers(xml, goal, parry_every) as pool:
         finder = Finder(xml, goal, parry_every, pool)
         return Comparison(mine, measured, failed, alike, offence, defence, suggested, ideas(finder, mine, measured, prices))

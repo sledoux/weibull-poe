@@ -21,10 +21,21 @@ own calculation engine, run headless and read-only from your existing install.
 - [x] An advisor that compares them all and picks the best plan for a budget
 - [ ] Budget planner
 - [x] Comparison with builds you copy, such as top players' on poe.ninja, trying their choices on yours
+- [x] A page in your browser for all of this, set up by double-clicking one file
 
-## Setup (Windows)
+## Get started (Windows)
 
-Needs Python 3.13 and Path of Building (PoE2) 0.27.0. Set `POB_DIR` if PoB is not in its default folder.
+1. Install [Path of Building (PoE2)](https://pathofbuilding.community/) and [Python 3.13](https://www.python.org/downloads/).
+2. On this page press **Code**, then **Download ZIP**, and unpack it anywhere.
+3. Double-click `Weibull.bat`. The first time, it sets itself up; then Weibull opens in your browser.
+4. Paste your Path of Building code and press **Find upgrades**, or add other players' codes and press **Compare**.
+
+Everything runs on your computer and your builds are never uploaded; only item prices are downloaded. Weibull was checked
+with Path of Building 0.27.0. Set `POB_DIR` if yours is not in its default folder.
+
+## Command line
+
+The scripts below do the same and more. Without `Weibull.bat`, set up with:
 
 ```
 python -m venv .venv
@@ -74,7 +85,8 @@ poe.ninja [does not allow](https://poe.ninja/docs/api) other programs to read it
 ## Tests
 
 `scripts\run_tests.py` runs everything in parallel; add names to run a part. Most tests need a build at
-`builds/SaneSpirit.xml`, which is not included. `test_compare` only uses the made-up builds in `tests/data`.
+`builds/SaneSpirit.xml`, which is not included. `test_compare` and `test_server` only use the
+made-up builds in `tests/data`.
 
 ## Credits
 
