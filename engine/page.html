@@ -167,9 +167,9 @@ function showComparison(c) {
   const rows = [["Damage", all.map(b => b.dps)], ["Effective HP", all.map(b => b.ehp)], ["Weakest hit", all.map(b => b.weakest_hit)], ["…of type", all.map(b => b.weakest)],
     ...c.mine.more.map((m, i) => [m[0], all.map(b => b.more[i][1])]).filter(r => r[1].some(Boolean))];
   out.push(h("section", {}, h("h2", {}, "Side by side"),
-    c.advice ? [h("p", {}, h("b", {}, c.advice)), h("p", {}, `Next to the middle one of the builds that use ${c.mine.skill}, you have ${Math.round(c.offence)}% of the damage and ${Math.round(c.defence)}% of the survival.`),
+    c.advice ? [h("p", {}, h("b", {}, c.advice)), h("p", {}, `Next to the middle one of the builds that use ${c.mine.family}, you have ${Math.round(c.offence)}% of the damage and ${Math.round(c.defence)}% of the survival.`),
                 c.few && h("p", { className: "warn" }, "That is few builds to judge by. Add a couple more like yours.")]
-      : h("p", { className: "warn" }, `None of these builds uses ${c.mine.skill}, so your balance cannot be judged fairly. Add some that do.`),
+      : h("p", { className: "warn" }, `None of these builds uses ${c.mine.family}, so your balance cannot be judged fairly. Add some that do.`),
     h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["", "You", ...c.others.map((_, i) => "#" + (i + 1))].map(x => h("th", { scope: "col" }, x)))),
       h("tbody", {}, rows.map(r => h("tr", {}, h("td", {}, r[0]), r[1].map(v => h("td", {}, num(v)))))))),
     h("ul", {}, c.others.map((b, i) => h("li", {}, `#${i + 1}: ${b.label}`, b.alike ? "" : " (another main skill: compare with care)",

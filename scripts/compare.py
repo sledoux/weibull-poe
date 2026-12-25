@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from engine.compare import ENOUGH, SHOWN, common, compare, read
 from engine.free_fixes import GOALS, PARRY_EVERY, WORKERS
 from engine.market import market
-from engine.report import ADVICE, NAMES
+from engine.report import ADVICE, NAMES, what
 
 
 def number(x):
@@ -62,15 +62,15 @@ if __name__ == "__main__":
     print("\n=== Side by side (same enemy for all) ==="); table([c.mine, *c.others])
     print("\n=== Balance ===")
     if c.alike:
-        print(f"Compared with the middle of the {len(c.alike)} build(s) that use {c.mine.skill}: your damage is {100 * c.offence:.0f}% of theirs, "
+        print(f"Compared with the middle of the {len(c.alike)} build(s) that use {what(c.mine.family)}: your damage is {100 * c.offence:.0f}% of theirs, "
               f"your survival {100 * c.defence:.0f}%.\n{ADVICE[c.goal]}")
         if len(c.alike) < 3: print("That is few to judge by: copy a couple more like yours.")
     else:
-        print(f"None of these builds uses {c.mine.skill}, so there is nothing fair to weigh yours against. Copy some that do.")
+        print(f"None of these builds uses {what(c.mine.family)}, so there is nothing fair to weigh yours against. Copy some that do.")
     print(f"\n=== Used by at least {100 * ENOUGH:.0f}% of them, not by you ===")
-    for title, what in (("Notables", lambda b: b.notables()), ("Uniques", lambda b: b.uniques()), ("Skills", lambda b: b.gems()),
-                        (f"Supports in {c.mine.skill}", lambda b: b.supports(c.mine.skill))):
-        found = common(c.mine, c.alike or c.others, what)
+    for title, of in (("Notables", lambda b: b.notables()), ("Uniques", lambda b: b.uniques()), ("Skills", lambda b: b.gems()),
+                        (f"Supports for {what(c.mine.family)}", lambda b: b.supports(c.mine.skill))):
+        found = common(c.mine, c.alike or c.others, of)
         if found: print(f"{title}: " + ", ".join(f"{x} ({n}/{len(c.alike or c.others)})" for x, n in found[:15]))
     rate = prices.price("Divine Orb")
     print(f"\n=== Their choices, tried on your build (goal: {args.goal or c.goal}) ===")

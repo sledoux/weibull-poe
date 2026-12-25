@@ -48,7 +48,7 @@ end
 function M.describe()
   local spec, tab = build.spec, build.itemsTab
   local out = { class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
-    nodes = {}, items = {}, skills = {}, ticked = {} }
+    nodes = {}, items = {}, jewels = {}, skills = {}, ticked = {} }
   for id, n in pairs(spec.allocNodes) do
     if n.type == "Notable" or n.type == "Keystone" then
       out.nodes[#out.nodes + 1] = { id = id, name = n.dn, type = n.type, ascendancy = n.ascendancyName or false, lines = n.sd or {} }
@@ -58,6 +58,15 @@ function M.describe()
     local item = tab.items[tab.slots[slot].selItemId]
     if item then
       out.items[slot] = { raw = item:BuildRaw(), rarity = item.rarity, base = item.baseName, name = item.title or item.name, lines = lines_of(item) }
+    end
+  end
+  for id, slot in pairs(tab.sockets) do
+    local item = spec.allocNodes[id] and tab.items[slot.selItemId]
+    if item then
+      out.jewels[#out.jewels + 1] = { socket = id, raw = item:BuildRaw(), rarity = item.rarity, base = item.baseName, name = item.title or item.name,
+        lines = lines_of(item), radius = item.jewelRadiusIndex ~= nil or item.jewelRadiusLabel ~= nil }
+    elseif spec.allocNodes[id] then
+      out.jewels[#out.jewels + 1] = { socket = id, name = false }
     end
   end
   for i, group in ipairs(build.skillsTab.socketGroupList) do

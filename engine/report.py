@@ -20,10 +20,14 @@ def effect(after, before):
     return out | {"weakest": after["weakest"]}
 
 
+def what(family):
+    return "companions" if family == "Companion" else family
+
+
 def build(b):
     main = {k: b.stats[k] for k in ("dps", "ehp", "weakest", "weakest_hit")}
     low = [k[:-6] for k in ("FireResist", "ColdResist", "LightningResist") if b.more[k] < 75]
-    return {"name": b.name, "label": b.label, "skill": b.skill, "switched": b.switched, **main,
+    return {"name": b.name, "label": b.label, "skill": b.skill, "family": what(b.family), "switched": b.switched, **main,
             "more": [[NAMES.get(k, k), 100 * b.more[k] if k == "EffectiveMovementSpeedMod" else b.more[k]] for k in SHOWN], "low": low}
 
 
@@ -49,9 +53,9 @@ def comparison(c, rate, goal=None, top=6):
     group = c.alike or c.others
     number = {id(b): i for i, b in enumerate(c.others, 1)}
     shared = []
-    for title, what in (("Notable passives", lambda b: b.notables()), ("Unique items", lambda b: b.uniques()),
-                        ("Skills", lambda b: b.gems()), (f"Supports in {c.mine.skill}", lambda b: b.supports(c.mine.skill))):
-        if found := common(c.mine, group, what): shared.append({"title": title, "things": found[:15]})
+    for title, of in (("Notable passives", lambda b: b.notables()), ("Unique items", lambda b: b.uniques()),
+                        ("Skills", lambda b: b.gems()), (f"Supports for {what(c.mine.family)}", lambda b: b.supports(c.mine.skill))):
+        if found := common(c.mine, group, of): shared.append({"title": title, "things": found[:15]})
     ideas = [{"title": i.change.title, "kind": i.kind, "price": money(i.price, rate), "effect": effect(i.after, c.mine.stats),
               "users": sorted({number[id(b)] for b in i.users}), "gains": i.change.gains[:8], "issues": i.issues,
               "doubts": i.change.doubts} for i in c.ideas]

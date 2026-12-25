@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "scripts"))
 from collect import save
-from engine.compare import Loaded, balance, common, compare, decode, helper, read
+from engine.compare import Build, Loaded, anoints, balance, common, compare, decode, helper, jewels, read
 from engine.free_fixes import Finder, summary
 
 DATA = ROOT / "tests" / "data"
@@ -30,6 +30,40 @@ class ReadingTest(unittest.TestCase):
             self.assertIsNone(save(xml("bow"), d))
             (Path(d) / "copy.txt").write_text(code(xml("bow")))
             self.assertEqual([x for _, x in read([d])], [xml("bow")])
+
+
+class WhatIsComparedTest(unittest.TestCase):
+    """Jewels, anoints and beasts, on descriptions written by hand."""
+    @staticmethod
+    def build(skill, supports=(), jewels=(), amulet=None):
+        return Build("b", {"skills": [{"name": skill, "main": True, "supports": list(supports)}], "jewels": list(jewels), "nodes": [],
+                           "items": {"Amulet": {"raw": amulet, "rarity": "RARE", "name": "A"}} if amulet else {}}, None, None)
+
+    def test_the_beast_does_not_make_it_another_build(self):
+        a, b = self.build("Companion: Boar"), self.build("Companion: Ape", ["Rage"])
+        self.assertEqual(a.family, b.family)
+        self.assertEqual(b.supports("Companion: Boar"), {"Rage"})
+        self.assertNotEqual(self.build("Spark").family, self.build("Arc").family)
+
+    def test_jewels_are_tried_in_every_socket_of_the_player(self):
+        jewel = lambda name, rarity="RARE", radius=False, socket=9: {"socket": socket, "name": name, "base": "Ruby", "rarity": rarity,
+                                                                     "radius": radius, "raw": name, "lines": [name]}
+        mine = self.build("Spark", jewels=[jewel("Old", socket=1), {"socket": 2, "name": False}])
+        other = self.build("Spark", jewels=[jewel("New"), jewel("Prism", "UNIQUE"), jewel("Around", radius=True)])
+        found = jewels(mine, [other, other])
+        self.assertEqual({i.change.args for i in found}, {("Jewel 1", "New"), ("Jewel 2", "New"), ("Jewel 1", "Prism"), ("Jewel 2", "Prism")})
+        self.assertEqual({len(i.users) for i in found}, {2})
+        self.assertEqual({i.change.title for i in found if i.change.args[1] == "Prism"},
+                         {"Jewel in place of Old: Prism", "Jewel in your empty socket: Prism"})
+        self.assertEqual(jewels(other, [other])[0].change.args[1], "New")  # a unique that is worn already is not suggested
+
+    def test_anoints_go_on_the_amulet_the_player_wears(self):
+        amulet = "Rarity: RARE\nMine\n{enchant}Allocates %s\n+3 to Level"
+        mine, other = self.build("Spark", amulet=amulet % "Old One"), self.build("Spark", amulet="Theirs\nAllocates New One\n+9 to Level")
+        [idea] = anoints(mine, [other])
+        self.assertEqual(idea.change.args, ("Amulet", amulet % "New One"))
+        self.assertEqual(anoints(mine, [mine, self.build("Spark")]), [])
+        self.assertEqual(anoints(self.build("Spark"), [other]), [])
 
 
 class CompareTest(unittest.TestCase):

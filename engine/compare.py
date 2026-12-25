@@ -23,8 +23,14 @@ BIG = 50_000_000     # no real build is larger once unpacked
 PRICEY = 0.9         # an idea that leaves less than this of anything measured is a trade-off, not a plain gain
 FAR = 1.25           # offence and defence this far apart, compared with the others, is worth pointing out
 ENOUGH = 0.5         # share of the other builds that makes something common
+RANDOM = {"Prism of Belief", "Flesh Crucible", "Megalomaniac", "Voices", "From Nothing", "Split Personality"}  # the lines decide their price
 SHOWN = ["Life", "EnergyShield", "Armour", "Evasion", "EffectiveBlockChance", "FireResist", "ColdResist", "LightningResist",
          "ChaosResist", "EffectiveMovementSpeedMod", "SpiritUnreserved"]
+
+
+def family(skill):
+    """Skills that are played and scaled the same way: which beast a companion is does not make it another build."""
+    return "Companion" if skill.startswith("Companion: ") else skill
 
 
 def decode(text):
@@ -73,14 +79,21 @@ class Build:
     def label(self):
         return f"{self.about['ascendancy']} {self.skill}, level {self.about['level']}"
 
+    @property
+    def family(self):
+        return family(self.skill)
+
+    def jewels(self):
+        return [j for j in self.about["jewels"] if j["name"]]
+
     def uniques(self):
-        return {i["name"] for i in self.about["items"].values() if i["rarity"] == "UNIQUE"}
+        return {i["name"] for i in [*self.about["items"].values(), *self.jewels()] if i["rarity"] == "UNIQUE"}
 
     def notables(self):
         return {n["name"] for n in self.about["nodes"]}
 
     def supports(self, skill):
-        return {g for s in self.about["skills"] if s["name"] == skill for g in s["supports"]}
+        return {g for s in self.about["skills"] if family(s["name"]) == family(skill) for g in s["supports"]}
 
     def gems(self):
         return {s["name"] for s in self.about["skills"]}
@@ -106,7 +119,7 @@ class Loaded(Finder):
 
 def about(finder):
     d = plain(helper(finder.pob).describe())
-    for k in ("nodes", "skills", "ticked"): d[k] = d[k] or []
+    for k in ("nodes", "jewels", "skills", "ticked"): d[k] = d[k] or []
     d["items"] = d["items"] or {}
     for s in d["skills"]: s["supports"] = s["supports"] or []
     return d
@@ -152,6 +165,37 @@ def items(mine, others):
     return list(found.values())
 
 
+def jewels(mine, others):
+    """Their jewels in the player's own sockets. Those that work on passives around them are left out: they depend on the place."""
+    found = {}
+    for b in others:
+        for j in b.jewels():
+            if j["radius"] or j["rarity"] == "UNIQUE" and j["name"] in mine.uniques(): continue
+            lines = j["lines"] or []
+            for spot in mine.about["jewels"]:
+                key = (spot["socket"], tuple(sorted(lines)))
+                if key not in found:
+                    title = f"Jewel in place of {spot['name']}: " if spot["name"] else "Jewel in your empty socket: "
+                    found[key] = Idea(Change("worn", title + (j["name"] if j["rarity"] == "UNIQUE" else f"a rare {j['base']}"),
+                                             (f"Jewel {spot['socket']}", j["raw"]), lines, spot.get("lines") or []), "item")
+                found[key].users.append(b)
+    return list(found.values())
+
+
+def anoints(mine, others):
+    """The passive their amulet is anointed with, on the player's own amulet."""
+    own, found = mine.about["items"].get("Amulet"), {}
+    old = own and re.search(r"Allocates ([^\n]+)", own["raw"])
+    for b in others if old else []:
+        new = re.search(r"Allocates ([^\n]+)", b.about["items"].get("Amulet", {}).get("raw", ""))
+        if not new or new[1] == old[1] or new[1] in mine.notables(): continue
+        if new[1] not in found:
+            raw = own["raw"].replace(old[0], new[0], 1)
+            found[new[1]] = Idea(Change("worn", f"Amulet: anoint {new[1]} instead of {old[1]}", ("Amulet", raw), [new[0]], [old[0]]), "item")
+        found[new[1]].users.append(b)
+    return list(found.values())
+
+
 def supports(finder, mine, others):
     """Supports the others put in a skill that the player uses too, each in the best socket for it."""
     options = {s["group"]: {o["name"]: o["id"] for o in s["options"] or []} for s in plain(finder.pob.api.supports()) or []}
@@ -182,7 +226,7 @@ def target(idea):
 
 
 def ideas(finder, mine, others, prices=None):
-    every = items(mine, others) + supports(finder, mine, others) + passives(finder, mine, others)
+    every = items(mine, others) + jewels(mine, others) + anoints(mine, others) + supports(finder, mine, others) + passives(finder, mine, others)
     kept = []
     for idea, new in zip(every, finder.try_all([i.change for i in every])):
         if new is None: continue
@@ -194,7 +238,8 @@ def ideas(finder, mine, others, prices=None):
             left = idea.after[k] / max(mine.stats[k], 1e-9)
             if left < PRICEY: idea.issues.append(f"costs {100 * (1 - left):.0f}% of your {name}")
         if prices and idea.kind == "item":
-            idea.price = prices.unique_price(idea.change.title.split(": ", 1)[1])
+            name = idea.change.title.split(": ", 1)[1]
+            idea.price = None if name in RANDOM else prices.unique_price(name)
         kept.append(idea)
     kept.sort(key=lambda i: (len(i.issues) + len(i.change.doubts) > 0, -i.score))
     best = {}
@@ -258,7 +303,7 @@ def compare(xml, others, goal=None, parry_every=PARRY_EVERY, prices=None, tell=l
     failed = [b for b in measured if b.error]
     measured = [b for b in measured if not b.error]
     if not measured: raise ValueError("none of the other builds could be calculated: " + "; ".join(b.error for b in failed))
-    alike = [b for b in measured if b.skill == mine.skill]
+    alike = [b for b in measured if b.family == mine.family]
     offence, defence, suggested = balance(mine, alike) if alike else (None, None, "balanced")
     goal = goal or suggested
     tell("Trying their choices on your build")
