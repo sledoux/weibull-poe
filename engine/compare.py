@@ -17,13 +17,15 @@ from statistics import median
 from .changes import Change
 from .free_fixes import MAX_POINTS, MIN_SCORE, PARRY_EVERY, WORKERS, Finder, plain, problems, score, summary, workers
 from .pob import Pob
+from .prices import NONE, Seen, key
+from .pricing import listed
+from .trade_links import Exact, decode as decode_link
 
 CODE = re.compile(r"e[AFJN][A-Za-z0-9_+/-]{500,}={0,2}")  # zlib, at any compression level
 BIG = 50_000_000     # no real build is larger once unpacked
 PRICEY = 0.9         # an idea that leaves less than this of anything measured is a trade-off, not a plain gain
 FAR = 1.25           # offence and defence this far apart, compared with the others, is worth pointing out
 ENOUGH = 0.5         # share of the other builds that makes something common
-RANDOM = {"Prism of Belief", "Flesh Crucible", "Megalomaniac", "Voices", "From Nothing", "Split Personality"}  # the lines decide their price
 SHOWN = ["Life", "EnergyShield", "Armour", "Evasion", "EffectiveBlockChance", "FireResist", "ColdResist", "LightningResist",
          "ChaosResist", "EffectiveMovementSpeedMod", "SpiritUnreserved"]
 
@@ -143,6 +145,8 @@ class Idea:
     users: list = field(default_factory=list)    # builds it comes from
     issues: list = field(default_factory=list)   # what has to be solved before it works
     price: float = None                          # Exalted Orbs
+    link: str = None                             # trade search for it
+    versions: bool = False                       # its lines set the price, so only a search for them tells
     score: float = 0.0
     after: dict = None
 
@@ -225,7 +229,8 @@ def target(idea):
         c.title.split(": ", 1)[1]
 
 
-def ideas(finder, mine, others, prices=None):
+def ideas(finder, mine, others, prices=None, seen=None):
+    exact, seen = Exact(finder.pob, prices and prices.league or "Standard"), seen or Seen()
     every = items(mine, others) + jewels(mine, others) + anoints(mine, others) + supports(finder, mine, others) + passives(finder, mine, others)
     kept = []
     for idea, new in zip(every, finder.try_all([i.change for i in every])):
@@ -237,9 +242,13 @@ def ideas(finder, mine, others, prices=None):
         for k, name in (("dps", "damage"), ("ehp", "effective HP"), ("weakest_hit", "weakest maximum hit")):
             left = idea.after[k] / max(mine.stats[k], 1e-9)
             if left < PRICEY: idea.issues.append(f"costs {100 * (1 - left):.0f}% of your {name}")
-        if prices and idea.kind == "item":
-            name = idea.change.title.split(": ", 1)[1]
-            idea.price = None if name in RANDOM else prices.unique_price(name)
+        if idea.kind == "item" and "UNIQUE" in idea.change.args[1][:20] and " anoint " not in idea.change.title:
+            idea.link = exact.link(idea.change.args[1])
+            idea.versions = decode_link(idea.link)["name"] in exact.versions
+            if prices:
+                own = seen.price(key(idea.link), prices)
+                if own == NONE: continue
+                idea.price = own if own is not None else listed(idea.link, prices, exact.versions)
         kept.append(idea)
     kept.sort(key=lambda i: (len(i.issues) + len(i.change.doubts) > 0, -i.score))
     best = {}
@@ -291,7 +300,7 @@ def prepare(xml):
     return xml, enemy, switched
 
 
-def compare(xml, others, goal=None, parry_every=PARRY_EVERY, prices=None, tell=lambda text: None):
+def compare(xml, others, goal=None, parry_every=PARRY_EVERY, prices=None, tell=lambda text: None, seen=None):
     """others: [(name, xml)]. goal None = judge ideas by what the balance suggests. tell(text) reports progress."""
     tell(f"Measuring your build and {len(others)} other{'s' * (len(others) > 1)}")
     xml, enemy, switched = prepare(xml)
@@ -309,4 +318,4 @@ def compare(xml, others, goal=None, parry_every=PARRY_EVERY, prices=None, tell=l
     tell("Trying their choices on your build")
     with workers(xml, goal, parry_every) as pool:
         finder = Finder(xml, goal, parry_every, pool)
-        return Comparison(mine, measured, failed, alike, offence, defence, suggested, ideas(finder, mine, measured, prices))
+        return Comparison(mine, measured, failed, alike, offence, defence, suggested, ideas(finder, mine, measured, prices, seen))

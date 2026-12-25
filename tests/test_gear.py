@@ -82,12 +82,11 @@ class GearTest(unittest.TestCase):
         raw = "\n".join(u["text"] for s in gear.SLOTS for u in plain(self.g.lua.uniques(s)))
         self.assertNotIn("No longer obtainable", raw)
 
-    def test_boss_uniques_and_unread_lines_become_doubts(self):
+    def test_unread_lines_become_doubts(self):
         g = self.g
-        u = next(u for s in gear.SLOTS for u in plain(g.lua.uniques(s)) if u.get("source"))
+        u = next(u for s in gear.SLOTS for u in plain(g.lua.uniques(s)))
         g.unmeasured = {u["text"]: [("Something PoB has never seen", True)]}
         doubts = " ".join(g.unique_change(u).doubts)
-        self.assertIn("may be rare and expensive", doubts)
         self.assertIn("PoB cannot read", doubts)
         self.assertEqual(g.part(u)[1][0], u["name"])
 

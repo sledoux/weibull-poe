@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ..changes import Change, Cost, Proposal, register
 from ..free_fixes import MIN_SCORE, RISKS, breaks_build, plain, score
+from ..trade_links import Exact
 
 NAME = "tree and jewels"
 MAX_REFUNDS = 20   # most points a respec may move
@@ -380,7 +381,8 @@ class Tree:
         else:
             change = Change("tree", title, state.args(), lines([a[0] for a in new]), lines(gone), known)
         change.losses = change.losses + [l for s, _ in jewels for l in self.jewels.get(s, {}).get("lines", [])]
-        return Proposal(NAME, title, [change], cost or Cost(), steps + list(how))
+        links = [self.exact.link(raw) for _, raw in jewels] if cost and cost.likely is None else []
+        return Proposal(NAME, title, [change], cost or Cost(), steps + list(how), links)
 
 
 class Jewels:
@@ -612,7 +614,6 @@ class Jewels:
             doubts = list(t.line_doubts({"name": u["name"], "type": "Unique", "lines": text, "unread": u["unread"]}))
             for l in text:
                 if n := named.get(l.removeprefix("Allocates ")): doubts += t.line_doubts(n)
-            if u["options"] and len(u["options"]) > 20: doubts.append(f"{u['name']} comes with random lines: this exact version may not be for sale")
             socket = next(k for k, raw in s.jewels.items() if u["name"] in raw)
             old = t.jewels.get(socket, {}).get("name")
             how = [f"Socket {u['name']} ({u['base']}) " + (f"in place of {old}" if old else "in your empty socket" if socket in t.alloc else "in the new socket") + ":"] + [f"  {l}" for l in text]
@@ -671,6 +672,7 @@ def _by(items, key):
 def propose(finder, options):
     """Best first. options["notes"] receives what PoB cannot judge at all."""
     t = Tree(finder)
+    t.exact = options.get("exact") or Exact(finder.pob, options.get("league") or "Standard")
     normal, sets = State(t).used()
     t.points["cost_used"] = normal + max(sets)
     t.measure_jewels()

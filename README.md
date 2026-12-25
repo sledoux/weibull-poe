@@ -68,11 +68,15 @@ To compare everything within a budget (in Divine Orbs, at today's poe.ninja rate
 .venv\Scripts\python scripts\advise.py builds\MyChar.xml --budget 5 --budget 100 --opener
 ```
 
-To compare with top builds, start the collector, then copy the Path of Building code of a few characters like yours on
-poe.ninja (or from a guide). Each one is saved to `builds/top`:
+An item without a public price never enters the plan. You get the few searches that could change it, each with what the
+item is worth at most, and `--price "KEY=3.8 div"` (or the box on the page) tells Weibull what you saw. Prices you enter
+count for three days. Weibull never visits the trade site itself: its [rules](https://www.pathofexile.com/developer/docs)
+do not allow programs to.
+
+To compare with top builds, paste the Path of Building codes of a few characters like yours (from poe.ninja or a guide)
+on the page, which saves them in `builds/top`, then:
 
 ```
-.venv\Scripts\python scripts\collect.py
 .venv\Scripts\python scripts\compare.py builds\MyChar.xml --opener
 ```
 

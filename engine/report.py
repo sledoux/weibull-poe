@@ -1,5 +1,9 @@
 """Turns results into plain dicts for the page (engine/page.html), with prices in the words a player uses."""
+import time
+
 from .compare import ENOUGH, SHOWN, common
+from .prices import FRESH, Seen, key, keys
+from .trade_links import label
 
 NAMES = {"EnergyShield": "Energy Shield", "EffectiveBlockChance": "Block %", "FireResist": "Fire res", "ColdResist": "Cold res",
          "LightningResist": "Lightning res", "ChaosResist": "Chaos res", "EffectiveMovementSpeedMod": "Move speed", "SpiritUnreserved": "Free Spirit"}
@@ -31,25 +35,37 @@ def build(b):
             "more": [[NAMES.get(k, k), 100 * b.more[k] if k == "EffectiveMovementSpeedMod" else b.more[k]] for k in SHOWN], "low": low}
 
 
-def proposal(p, rate):
-    cost = p.cost
+def lookup(key, name, link, seen):
+    """One thing whose price the player can look up, with what they saw last."""
+    e = seen.entry(key)
+    return {"key": key, "name": name, "link": link, "seen": e and
+            {"text": "none for sale" if e["amount"] is None else f"{e['amount']:g} {e['unit']}", "old": e["old"],
+             "on": time.strftime("%d %b", time.localtime(e["at"]))}}
+
+
+def proposal(p, rate, seen=None, worth=None):
+    cost, seen = p.cost, seen or Seen()
+    searches = [lookup(k, label(l), l, seen) for k, l in zip(keys(p), p.links)] or \
+        ([lookup(keys(p)[0], p.title, None, seen)] if cost.likely is None or cost.basis == "the price you saw" else [])
     price = money(cost.likely, rate)
     if price and cost.high > cost.low: price += f" ({money(cost.low, rate)} to {money(cost.high, rate)})"
     return {"title": p.title, "source": p.source, "price": price, "basis": cost.basis if cost.likely else None,
             "chance": None if p.chance >= 0.995 else 100 * p.chance, "effect": effect(p.after, p.before),
-            "how": p.how, "links": p.links, "doubts": p.doubts}
+            "how": p.how, "searches": searches, "doubts": p.doubts, "worth": worth and money(worth, rate),
+            "extra": money(cost.low, rate) if cost.likely is None and cost.low else None}
 
 
-def advice(a, rate):
+def advice(a, rate, seen=None):
     def plan(p):
-        return {"budget": p.budget / rate, "spent": money(p.spent, rate), "left": max(0, p.budget - p.spent) / rate, "steps": [proposal(s, rate) for s in p.steps],
+        return {"budget": p.budget / rate, "spent": money(p.spent, rate), "left": max(0, p.budget - p.spent) / rate, "steps": [proposal(s, rate, seen) for s in p.steps],
                 "effect": effect(p.after, p.before)}
-    return {"plans": [plan(p) for p in a.plans], "wishlist": plan(a.wishlist), "unpriced": [proposal(p, rate) for p in a.unpriced[:6]],
-            "your_call": [proposal(p, rate) for p in a.your_call[:6]], "failed": sorted(a.failed), "basis": a.market.basis(),
+    return {"plans": [plan(p) for p in a.plans], "check": [proposal(p, rate, seen, worth) for p, worth in a.check], "fresh": FRESH,
+            "your_call": [proposal(p, rate, seen) for p in a.your_call[:6]], "failed": sorted(a.failed), "basis": a.market.basis(),
             "rate": rate}
 
 
-def comparison(c, rate, goal=None, top=6):
+def comparison(c, rate, goal=None, top=6, seen=None):
+    seen = seen or Seen()
     group = c.alike or c.others
     number = {id(b): i for i, b in enumerate(c.others, 1)}
     shared = []
@@ -57,6 +73,7 @@ def comparison(c, rate, goal=None, top=6):
                         ("Skills", lambda b: b.gems()), (f"Supports for {what(c.mine.family)}", lambda b: b.supports(c.mine.skill))):
         if found := common(c.mine, group, of): shared.append({"title": title, "things": found[:15]})
     ideas = [{"title": i.change.title, "kind": i.kind, "price": money(i.price, rate), "effect": effect(i.after, c.mine.stats),
+              "versions": i.versions, "searches": [lookup(key(i.link), label(i.link), i.link, seen)] if i.link else [],
               "users": sorted({number[id(b)] for b in i.users}), "gains": i.change.gains[:8], "issues": i.issues,
               "doubts": i.change.doubts} for i in c.ideas]
     ready = lambda i: not i["issues"] and not i["doubts"]

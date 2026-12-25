@@ -2,16 +2,17 @@ import sys, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from engine.advisor import choose, clash, places
+from engine.advisor import CHECKS, WHOLE, choose, clash, displaced, places, to_check
 from engine.changes import Change, Cost, Proposal
 from engine.free_fixes import Finder, workers
 from engine.pricing import fill_in
+from engine.trade_links import rare, unique
 
 XML = (ROOT / "builds" / "SaneSpirit.xml").read_bytes()
 
 
 def offer(title, change, price, **more):
-    return Proposal("test", title, [change], Cost(price, price, price or 0), **more)
+    return Proposal("test", title, [change], Cost(price or 0, price, price or 0), **more)
 
 
 class AdvisorTest(unittest.TestCase):
@@ -56,17 +57,30 @@ class AdvisorTest(unittest.TestCase):
         listed = {"greater rune": 3.0, "uncut skill gem (level 20)": 1000.0, "uncut support gem (level 3)": 5.0, "uul's hug": 9.0}
         class Fake:
             price = staticmethod(lambda n: listed.get(n.lower()))
-            unique_price = staticmethod(lambda n: 90.0 if n == "Kaom's Heart" else None)
+            unique_price = staticmethod(lambda n, corrupted=False: 90.0 if n == "Kaom's Heart" else None)
             basis = staticmethod(lambda: "test")
-        def cost(change, how, source="skills"):
-            p = Proposal(source, "", [change], Cost(likely=None), how); fill_in([p], Fake); return p.cost.likely
+        def cost(change, how, source="skills", links=()):
+            p = Proposal(source, "", [change], Cost(likely=None), how, list(links)); fill_in([p], Fake, versions={"Prism"}); return p.cost.likely
         edit = Change("skills", "", ((("supports", 1, "x", ()),),))
         self.assertEqual(cost(Change("rune", "", ("Helmet", 0, "Greater Rune")), []), 3)
         self.assertIsNone(cost(Change("rune", "", ("Helmet", 0, "Unlisted Rune")), []))
         self.assertEqual(cost(edit, ['Buy the Lineage Support "Uul\'s Hug" (rare drop)', "Get Rage III: engrave it from an Uncut Support Gem (tier 3 support) or buy it"]), 14)
         self.assertEqual(cost(edit, ["Use an Uncut Skill Gem (Level 20) on Boar"]), 1000)
-        self.assertEqual(cost(Change("item", "", ("Body Armour", "")), ["Kaom's Heart"], "gear"), 90)
-        self.assertIsNone(cost(Change("item", "", ("Body Armour", "")), ["Body Armour: look for a rare Garb"], "gear"))
+        worn = Change("item", "", ("Body Armour", ""))
+        self.assertEqual(cost(worn, [], "gear", [unique("Kaom's Heart", "Plate")]), 90)
+        self.assertIsNone(cost(worn, [], "gear", [unique("Prism", "Diamond")]))   # its version sets the price
+        self.assertIsNone(cost(worn, [], "gear", [rare("armour.chest", [], [])]))
+
+    def test_only_a_few_prices_are_asked_for_with_a_sensible_limit(self):
+        plan = choose(self.f, [offer("support", self.support, 40)], [100])[0]
+        ask = to_check(self.f, [offer("rune", self.good, None), offer("same socket", self.other, None)], plan)
+        self.assertEqual([p.title for p, _ in ask], ["rune"])
+        self.assertLessEqual(len(ask), CHECKS)
+        self.assertTrue(0 < ask[0][1] <= 100)
+        gain = ask[0][0].score
+        if gain < WHOLE / 2: self.assertLess(ask[0][1], 60)          # one small gain is not worth all that is left
+        self.assertEqual(to_check(self.f, [offer("gem", self.support, None)], plan), [])  # already in the plan
+        self.assertEqual(displaced(0.05, [(0.03, 10), (0.04, 25), (0.5, 90), (0.01, 0)]), 25)
 
     def test_steps_add_up_and_build_is_unchanged(self):
         before = self.f.pob.equip()[0]["FightDPS"]

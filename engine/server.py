@@ -6,7 +6,7 @@ so every request must name this address, and requests that change anything must 
 One calculation runs at a time, in its own process: PoB changes the working folder and keeps a lot of memory, and a
 crash in it must not take the page down.
 """
-import json, multiprocessing, os, re, subprocess, threading, time
+import hashlib, json, multiprocessing, os, re, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -17,9 +17,11 @@ from .free_fixes import GOALS, PARRY_EVERY
 from .library import Library
 from .market import market
 from .pob import find_pob
+from .prices import Seen, read as read_price
 
 TESTED = "0.27.0"        # the Path of Building version the numbers were checked with
 LARGEST = 8_000_000      # bytes in one request: dozens of codes
+KEEP = 4 * 3600          # seconds the ideas for a build are reused when only prices or the budget change
 PAGE = Path(__file__).parent / "page.html"
 
 
@@ -44,21 +46,24 @@ def card(xml, parry_every, tell):
     return ready, report.build(b)
 
 
-def calculate(kind, xml, others, goal, parry_every, budget, tell):
+def calculate(kind, xml, others, goal, parry_every, budget, seen, found, tell, keep):
+    """keep(x) hands back what the next calculation can reuse as `found`."""
     if kind == "check":
         return card(xml, parry_every, tell)[1]
     tell("Looking up today's prices")
     prices = market()
     rate = prices.price("Divine Orb")
     if kind == "compare":
-        return report.comparison(compare(xml, others, goal, parry_every, prices, tell), rate, goal)
+        return report.comparison(compare(xml, others, goal, parry_every, prices, tell, seen), rate, goal, seen=seen)
     if not rate: raise ValueError("No prices could be loaded from poe.ninja. Check your internet connection and try again.")
-    ready, mine = card(xml, parry_every, tell)
-    return report.advice(advise(ready, [budget * rate], goal or "balanced", {"market": prices}, parry_every, tell=tell), rate) | {"mine": mine}
+    ready, mine, ideas = found or (*card(xml, parry_every, tell), None)
+    a = advise(ready, [budget * rate], goal or "balanced", {"market": prices}, parry_every, tell=tell, seen=seen, found=ideas)
+    if not found: keep((ready, mine, a.found))
+    return report.advice(a, rate, seen) | {"mine": mine}
 
 
 def _child(pipe, args):
-    try: pipe.send(("done", calculate(*args, lambda text: pipe.send(("progress", text)))))
+    try: pipe.send(("done", calculate(*args, lambda text: pipe.send(("progress", text)), lambda x: pipe.send(("keep", x)))))
     except Exception as e: pipe.send(("error", str(e) or type(e).__name__))
 
 
@@ -67,8 +72,13 @@ class Job:
     def __init__(self):
         self.lock, self.process, self.number = threading.Lock(), None, 0
         self.state = {"state": "idle"}
+        self.kept = None  # (what for, when, the ideas found)
 
-    def start(self, kind, build, args):
+    def reuse(self, what):
+        """The ideas of an earlier calculation for exactly this, if recent."""
+        return self.kept[2] if self.kept and self.kept[0] == what and time.time() - self.kept[1] < KEEP else None
+
+    def start(self, kind, build, args, what=None):
         with self.lock:
             if self.state["state"] == "running": return False
             here, there = multiprocessing.Pipe(duplex=False)
@@ -78,15 +88,16 @@ class Job:
             self.number += 1
             self.state = {"state": "running", "id": self.number, "kind": kind, "build": build, "progress": "Starting",
                           "started": time.time()}
-        threading.Thread(target=self._follow, args=(here, self.process, self.state), daemon=True).start()
+        threading.Thread(target=self._follow, args=(here, self.process, self.state, what), daemon=True).start()
         return True
 
-    def _follow(self, pipe, process, state):
+    def _follow(self, pipe, process, state, what_for):
         end = {"state": "error", "error": "The calculation stopped unexpectedly. Try again; if it keeps happening, restart Weibull."}
         try:
             while True:
                 what, value = pipe.recv()
                 if what == "progress": state["progress"] = value
+                elif what == "keep": self.kept = what_for, time.time(), value
                 else:
                     end = {"state": "done", "result": value} if what == "done" else {"state": "error", "error": value}
                     break
@@ -166,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return self.reply({"error": "That is too much text at once."}, 413)
             data = json.loads(self.rfile.read(size))
-            action = {"/api/add": self.add, "/api/remove": self.remove, "/api/run": self.run, "/api/stop": self.stop}.get(self.path)
+            action = {"/api/add": self.add, "/api/remove": self.remove, "/api/run": self.run, "/api/price": self.price, "/api/stop": self.stop}.get(self.path)
             if not action or not isinstance(data, dict): return self.reply({"error": "not found"}, 404)
             self.reply(action(data))
         except (BadRequest, ValueError, TypeError) as e:
@@ -184,6 +195,18 @@ class Handler(BaseHTTPRequestHandler):
         if not self.server.library.remove(data.get("id")): raise BadRequest("no such build")
         return {}
 
+    def price(self, data):
+        """Remembers what the player typed or pasted as the price of one search. No text: forgets it again."""
+        key, text = data.get("key"), str(data.get("text") or "")
+        if not re.fullmatch(r"[0-9a-f]{16}", str(key)): raise BadRequest("unknown item")
+        if data.get("none"): amount, unit, count = None, "div", 0
+        elif not text.strip():
+            self.server.seen.forget(key)
+            return {"seen": None}
+        else: amount, unit, count = read_price(text, market())
+        self.server.seen.put(key, str(data.get("name", ""))[:200], amount, unit)
+        return {"seen": report.lookup(key, "", None, self.server.seen)["seen"], "count": count}
+
     def stop(self, data):
         self.server.job.stop()
         return {}
@@ -199,8 +222,10 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "compare":
             others = [(b["id"], x) for b in library.top() if (x := library.read(b["id"])) and x != xml]
             if not others: raise BadRequest("Add at least one other build to compare with.")
-        args = (xml, others, goal, None if data.get("opener") else PARRY_EVERY, budget)
-        if not self.server.job.start(kind, data["build"], args): raise BadRequest("Something is still being calculated.")
+        parry_every, job = None if data.get("opener") else PARRY_EVERY, self.server.job
+        what = hashlib.sha256(xml).hexdigest(), goal, parry_every
+        args = (xml, others, goal, parry_every, budget, Seen(self.server.seen.path), job.reuse(what) if kind == "advise" else None)
+        if not job.start(kind, data["build"], args, what): raise BadRequest("Something is still being calculated.")
         return {}
 
 
@@ -209,5 +234,5 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False  # on Windows it would let a second copy share the port
 
     def __init__(self, folder, port=0):
-        self.library, self.job = Library(folder), Job()
+        self.library, self.job, self.seen = Library(folder), Job(), Seen(Path(folder) / "prices.json")
         super().__init__(("127.0.0.1", port), Handler)

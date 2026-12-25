@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from engine.compare import ENOUGH, SHOWN, common, compare, read
 from engine.free_fixes import GOALS, PARRY_EVERY, WORKERS
 from engine.market import market
+from engine.prices import Seen
 from engine.report import ADVICE, NAMES, what
 
 
@@ -50,7 +51,7 @@ if __name__ == "__main__":
     others = [o for o in others if o[1] != mine[0][1]]
     if not others: sys.exit("No Path of Building codes found to compare with")
     prices = market()
-    c = compare(mine[0][1], others, args.goal, None if args.opener else args.parry_every, prices)
+    c = compare(mine[0][1], others, args.goal, None if args.opener else args.parry_every, prices, seen=Seen("builds/prices.json"))
     print("\n=== Builds ===\n you " + c.mine.label)
     for i, b in enumerate(c.others, 1):
         print(f"  #{i} {b.label}   [{b.name}]" + ("" if b in c.alike else "   other main skill: compare with care"))

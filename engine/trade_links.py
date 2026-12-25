@@ -4,11 +4,17 @@ The site keeps the whole search in the address: .../trade2/search/poe2/<league>/
 the form Path of Building 0.27 builds (TradeHelpers.B64GzipEncode); older links used ?q=<JSON>.
 """
 import base64, gzip, json, re
+from collections import defaultdict
+from pathlib import Path
 from urllib.parse import quote
 
 SITE = "https://www.pathofexile.com/trade2/search/poe2"
 LEAGUE = "Standard"
 STATUS = "securable"  # instant buyout
+ROLL = 0.85           # a search also accepts rolls this much lower than the item it is for
+NUMBER = re.compile(r"[+-]?\(?[+-]?\d[\d.]*(?:-\d[\d.]*\))?")
+RENAMED = {"all Companion Skills": "all Tamed Companion Skills"}  # PoB 0.27 -> trade site
+VALUED = {"Voices"}   # uniques whose numbers set the price, though PoB lists one version
 
 
 def url(query, league=LEAGUE):
@@ -51,3 +57,63 @@ def rare(category, must, wanted, league=LEAGUE, missing=1, base=None):
 
 def unique(name, base, league=LEAGUE):
     return url({"status": {"option": STATUS}, "name": name, "type": base, "stats": [{"type": "and", "filters": []}]}, league)
+
+
+def pattern(line):
+    """A modifier without its numbers, to match an item's line with the trade site's text."""
+    for old, new in RENAMED.items(): line = line.replace(old, new)
+    return " ".join(NUMBER.sub("#", line).replace("+#", "#").split()).lower()
+
+
+class Exact:
+    """Searches for one exact item: a unique in the version that matters, or a rare with the same modifiers."""
+    def __init__(self, pob, league=LEAGUE):
+        lua = pob.lua.execute((Path(__file__).parent / "trade.lua").read_text("utf-8"))
+        self.read, self.league, self.ids = lua.read, league, defaultdict(list)
+        for s in lua.stats().values(): self.ids[pattern(s["text"])].append(s["id"])
+        self.versions = {name: {pattern(l) for l in lines.values()} for name, lines in lua.versions().items()}
+        for name in VALUED: self.versions.setdefault(name, set())
+
+    def filters(self, lines):
+        """[(filters of which one must match, the lines they stand for)]"""
+        out, i = [], 0
+        while i < len(lines):
+            for n in (2, 1):  # one modifier can be spread over two lines
+                line = " ".join(lines[i:i + n])
+                if ids := self.ids.get(pattern(line)):
+                    out.append(([self.filter(id_, line) for id_ in ids], lines[i:i + n]))
+                    break
+            i += n
+        return out
+
+    @staticmethod
+    def filter(id_, line):
+        found = {"id": id_}
+        numbers = [abs(float(n)) for n in re.findall(r"\d+(?:\.\d+)?", line)]
+        # The site may store "less" as a negative number, and an id with "|" already names one choice.
+        if len(numbers) == 1 and not re.search(r"\b(reduced|less|fewer)\b", line) and not line.startswith("-"):
+            low = numbers[0] if numbers[0] < 10 else numbers[0] * ROLL
+            found["value"] = {"min": int(low) if low >= 10 else round(low, 2)}
+        return found
+
+    def link(self, raw):
+        item = self.read(raw)
+        name, lines = item["name"], list(item["lines"].values())
+        found = self.filters(lines)
+        if item["unique"]:
+            differ = self.versions.get(name)
+            if differ is None: return unique(name, item["base"], self.league)
+            if differ: found = [(f, l) for f, l in found if any(pattern(x) in differ for x in l) or pattern(" ".join(l)) in differ]
+        stats = [{"type": "and", "filters": [f[0] for f, _ in found if len(f) == 1]}]
+        stats += [{"type": "count", "filters": f, "value": {"min": 1}} for f, _ in found if len(f) > 1]
+        query = {"status": {"option": STATUS}, "type": item["base"], "stats": stats}
+        if item["unique"]: query["name"] = name
+        else: query["filters"] = {"type_filters": {"filters": {"rarity": {"option": "nonunique"}}}}
+        return url(query, self.league)
+
+
+def label(link):
+    """What a link searches for, in a few words."""
+    q = decode(link)
+    kind = q.get("filters", {}).get("type_filters", {}).get("filters", {}).get("category", {}).get("option", "")
+    return q.get("name") or "a rare " + (q.get("type") or kind.split(".")[-1] or "item")

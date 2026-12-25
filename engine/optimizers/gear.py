@@ -82,6 +82,7 @@ class Gear:
         pob = finder.pob
         self.lua = pob.lua.execute((Path(__file__).parent.parent / "gear.lua").read_text("utf-8"))
         self.league = options.get("league") or trade_links.LEAGUE
+        self.exact = options.get("exact") or trade_links.Exact(finder.pob, self.league)
         self.worn = {s: ff.plain(self.lua.worn(s)) for s in SLOTS}
         self.slots = list(options.get("slots") or SLOTS)
         self.base = _measure(finder, {})
@@ -556,9 +557,6 @@ class Gear:
                 doubts.append(f"PoB cannot read \"{line}\"")
             elif DOWNSIDE.search(line) and not TRIVIAL.search(line):
                 doubts.append(f"\"{line}\" may hurt in a way the numbers don't show")
-        if u.get("source"):
-            source = re.sub(r"\w+\{([^}]*)\}", r"\1", u["source"])
-            doubts.append(f"{source}: may be rare and expensive")
         if u.get("several"):
             doubts.append("this unique comes in several versions; the one shown is PoB's default, so compare before buying")
         return Change("item", f"{u['slot']}: {title}", (u["slot"], u["text"]), lines, lost, doubts)
@@ -570,7 +568,7 @@ class Gear:
         if "affixes" in x:
             return self.rare_change(x), self.rare_how(x), [self.rare_link(x)]
         how = [x["name"], f"Buy {x['name']} ({x['base']}{', ' + x['variant'] if x.get('variant') else ''}) for {x['slot']}; numbers assume middle rolls"]
-        return self.unique_change(x), how + self.finish(x["slot"], x["text"]), [trade_links.unique(x["name"], x["base"], self.league)]
+        return self.unique_change(x), how + self.finish(x["slot"], x["text"]), [self.exact.link(x["text"])]
 
     def proposal(self, parts, stats, title=None, note=None):
         done = [self.part(x) for x in parts]

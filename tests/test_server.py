@@ -11,6 +11,11 @@ xml = lambda name: (ROOT / "tests" / "data" / f"{name}.xml").read_bytes()
 code = lambda name: base64.urlsafe_b64encode(zlib.compress(xml(name))).decode()
 
 
+class Rates:
+    price = staticmethod(lambda name: {"Divine Orb": 100.0, "Exalted Orb": 1.0}.get(name))
+    to_exalted = staticmethod(lambda n, c="Divine Orb": None if Rates.price(c) is None else n * Rates.price(c))
+
+
 class ServerCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -77,6 +82,16 @@ class AccessTest(ServerCase):
             self.assertEqual(status, 400); self.assertTrue(json.loads(body)["error"])
         self.assertEqual(self.ask("/api/nothing", {})[0], 404)
         self.assertEqual(self.ask("/../README.md")[0], 404)
+
+    def test_prices_are_remembered(self):
+        with mock.patch.object(module, "market", return_value=Rates):
+            say = lambda **d: self.call("/api/price", {"key": "0" * 16, "name": "Prism", **d})["seen"]
+            self.assertEqual(say(text="136 div")["text"], "136 div")
+            self.assertEqual(self.server.seen.price("0" * 16, Rates), 13600)
+            self.assertEqual(say(none=True)["text"], "none for sale")
+            self.assertIsNone(say(text=""))
+            for bad in ({"key": "../x", "text": "1"}, {"key": "0" * 16, "text": "cheap"}):
+                self.assertEqual(self.ask("/api/price", bad)[0], 400)
 
     def test_missing_path_of_building_is_reported(self):
         with mock.patch.object(module, "find_pob", side_effect=FileNotFoundError):

@@ -2,10 +2,10 @@
 import base64, sys, tempfile, unittest, zlib
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT)); sys.path.insert(0, str(ROOT / "scripts"))
-from collect import save
+sys.path.insert(0, str(ROOT))
 from engine.compare import Build, Loaded, anoints, balance, common, compare, decode, helper, jewels, read
 from engine.free_fixes import Finder, summary
+from engine.library import save
 
 DATA = ROOT / "tests" / "data"
 xml = lambda name: (DATA / f"{name}.xml").read_bytes()
@@ -23,7 +23,7 @@ class ReadingTest(unittest.TestCase):
         for text in ("", "my password", "eN" + "A" * 900, code(b"<PathOfBuilding>" + bytes(range(256)) * 20), code(xml("bow"))[:900]):
             self.assertEqual(decode(text), [])
 
-    def test_collected_files_are_read_back_once(self):
+    def test_saved_files_are_read_back_once(self):
         with tempfile.TemporaryDirectory() as d:
             path = save(xml("bow"), d)
             self.assertTrue(path.name.startswith("Deadeye-90-"))
