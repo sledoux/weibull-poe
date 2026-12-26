@@ -121,7 +121,7 @@ class Loaded(Finder):
 
 def about(finder):
     d = plain(helper(finder.pob).describe())
-    for k in ("nodes", "jewels", "skills", "ticked"): d[k] = d[k] or []
+    for k in ("nodes", "jewels", "skills", "ticked", "minions"): d[k] = d[k] or []
     d["items"] = d["items"] or {}
     for s in d["skills"]: s["supports"] = s["supports"] or []
     return d

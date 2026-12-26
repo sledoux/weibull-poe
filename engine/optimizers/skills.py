@@ -19,6 +19,7 @@ ROUNDS = 4
 TOUGH = 0.97      # a companion may lose this much staying power before it is worth a warning
 # Support stats that PoB counts as if they always happened.
 ASSUMED = re.compile(r"_if_|_while_(?!not_at_maximum_rage)|_when_|recently|trigger|explosion|explode|implosion|consum|reflected")
+KILLS = re.compile(r"killing blow|when you kill|on kill|minions? kills?", re.I)  # damage that needs kills does nothing to a boss
 ORBS = {3: "Lesser Jeweller's Orb", 4: "Greater Jeweller's Orb", 5: "Perfect Jeweller's Orb"}
 
 
@@ -60,7 +61,7 @@ class Search:
         found = plain(lua(finder).describe())
         self.groups, self.attributes = found["groups"], found["attributes"]
         for g in self.groups:
-            g["current"], g["options"] = g["current"] or [], g["options"] or []
+            g["current"], g["options"] = g["current"] or [], [o for o in g["options"] or [] if not KILLS.search(o["description"] or "")]
         self.base = _try(finder, ())
         self.colours = [sum(s["colour"] == c for g in self.groups for s in g["current"]) for c in (1, 2, 3)]
 
@@ -123,8 +124,10 @@ class Search:
         return ([lost[s["id"]] for s in g["current"] if s["id"] in lost and s["id"] not in new]
                 + [f"{s['name']} has a downside the numbers may miss: {s['description']}" for s in chosen
                    if s["id"] not in old and RISKS.search(s["description"] or "")]
-                + [f"PoB assumes the condition of {s['name']} is always met: {s['description']}" for s in chosen
-                   if s["id"] not in old and ASSUMED.search(s["stats"])])
+                + [f"PoB assumes the condition of {s['name']} is always met, so this gain is the most you could get: {s['description']}" for s in chosen
+                   if s["id"] not in old and ASSUMED.search(s["stats"])]
+                + [f"the Rage from {s['name']} only lasts while you keep hitting with {g['skill']}, and PoB counts it all the time" for s in chosen
+                   if s["id"] not in old and s["name"].startswith("Rage") and not (g["counted"] or g["main"])])
 
     def supports(self, g):
         """Best support sets for one skill, and the best extra support if it can get another socket."""

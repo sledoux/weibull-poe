@@ -25,6 +25,7 @@ function M.face(enemy)
 end
 
 -- Exports do not always say which skill does the damage. Keep the main skill unless another does over twice as much.
+-- One that has to be charged up first (Glory, a frozen enemy...) does not count: PoB takes it as used all the time.
 function M.pick_main()
   local groups, was, best, bestDps, now = build.skillsTab.socketGroupList, build.mainSocketGroup, nil, 0, 0
   for i, g in ipairs(groups) do
@@ -36,7 +37,8 @@ function M.pick_main()
         return env
       end)
       local out = ok and env.player.output
-      local dps = out and math.max(out.CombinedDPS or 0, out.Minion and out.Minion.CombinedDPS or 0) or 0
+      local waits = out and i ~= was and env.player.mainSkill.skillTypes[SkillType.HasUsageCondition]
+      local dps = out and not waits and math.max(out.CombinedDPS or 0, out.Minion and out.Minion.CombinedDPS or 0) or 0
       if i == was then now = dps end
       if dps > bestDps then best, bestDps = i, dps end
     end
@@ -45,10 +47,24 @@ function M.pick_main()
   return build.mainSocketGroup ~= was
 end
 
+-- Minions that can be had several times for more Spirit: PoB counts as many as the gem's Count says, 1 after an import.
+function M.minions()
+  local env, out = build.calcsTab.calcs.initEnv(build, "CALCULATOR"), {}
+  build.calcsTab.calcs.perform(env)
+  for _, skill in ipairs(env.player.activeSkillList) do
+    local spirit = skill.skillData.SpiritReservedBase
+    if skill.minion and spirit and spirit > 0 and skill.skillTypes[SkillType.MultipleReservation] and skill.socketGroup and skill.socketGroup.enabled then
+      local count = math.max(1, (build.calcsTab.calcs.getActiveSkillCount(skill)))
+      out[#out + 1] = { name = skill.activeEffect.srcInstance.nameSpec, count = count, each = spirit / count }
+    end
+  end
+  return out
+end
+
 function M.describe()
   local spec, tab = build.spec, build.itemsTab
   local out = { class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
-    nodes = {}, items = {}, jewels = {}, skills = {}, ticked = {} }
+    nodes = {}, items = {}, jewels = {}, skills = {}, ticked = {}, minions = M.minions() }
   for id, n in pairs(spec.allocNodes) do
     if n.type == "Notable" or n.type == "Keystone" then
       out.nodes[#out.nodes + 1] = { id = id, name = n.dn, type = n.type, ascendancy = n.ascendancyName or false, lines = n.sd or {} }

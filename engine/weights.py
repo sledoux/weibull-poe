@@ -45,6 +45,12 @@ def read_page(text):
     return out
 
 
+def patched(folder):
+    """When the newest game patch was first noticed (engine/patch.py): anything downloaded before it is out of date."""
+    try: return json.loads((Path(folder) / "patch.json").read_text("utf-8"))["since"]
+    except (OSError, ValueError, KeyError): return 0
+
+
 def page(name, folder=FOLDER, get=fetch):
     """read_page of a cached or freshly downloaded page; {} if there is none."""
     path = Path(folder) / f"weights-{name}.json"
@@ -52,7 +58,7 @@ def page(name, folder=FOLDER, get=fetch):
     if path.exists():
         try: old = json.loads(path.read_text("utf-8"))
         except ValueError: pass
-    if not old or old["at"] < time.time() - DAYS * 86400:
+    if not old or old["at"] < max(time.time() - DAYS * 86400, patched(folder)):
         try:
             rows = [[*k, w] for k, w in read_page(get(name)).items()]
             old = {"at": time.time(), "rows": rows}
@@ -106,9 +112,10 @@ def alloys(info, folder=FOLDER, get=fetch):
     """[(alloy, Mod)] that can go on this base, as PoE2DB lists them; Path of Building does not."""
     path = Path(folder) / "alloys.json"
     known = json.loads(path.read_text("utf-8")) if path.exists() else {}
-    if set(known) != set(ALLOYS):
+    late = bool(known) and path.stat().st_mtime < patched(folder)
+    if late or set(known) != set(ALLOYS):
         for name in ALLOYS:
-            if name in known: continue
+            if name in known and not late: continue
             try: known[name] = read_alloy(get(name.replace(" ", "_").replace("'", "%27")))
             except OSError: continue
             time.sleep(0.5)

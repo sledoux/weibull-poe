@@ -141,7 +141,7 @@ def mod_lines(mod, roll=0.5):
 
 
 def show(mod):
-    return " / ".join(mod.lines)
+    return " / ".join(l.replace("{0:+%}%", "#%") for l in mod.lines)  # a number PoB leaves unfilled
 
 
 class Reader:

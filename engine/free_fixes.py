@@ -327,6 +327,7 @@ def _start(xml, goal, parry_every):
     global _worker
     load_all()
     _worker = Finder(xml, goal, parry_every)
+    _worker.untouched = _worker.pob.api.save()
 
 
 def workers(xml, goal="balanced", parry_every=PARRY_EVERY):
@@ -335,7 +336,11 @@ def workers(xml, goal="balanced", parry_every=PARRY_EVERY):
 
 
 def _work(steps, changes):
-    """In a worker: catch up with the steps applied so far, then try each change."""
+    """In a worker: bring the build to exactly the main process's steps, then try each change."""
+    done = [(c.kind, c.args) for c in _worker.steps]
+    if done != [(c.kind, c.args) for c in steps[:len(done)]]:  # the main process went back and took another way
+        _worker.pob.api.restore(_worker.untouched)
+        _worker.steps.clear()
     for c in steps[len(_worker.steps):]:
         _worker.apply_change(c)
     slim = lambda d: {k: v for k, v in d.items() if NEEDED.search(k)}

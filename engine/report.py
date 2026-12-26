@@ -32,7 +32,9 @@ def what(family):
 def build(b):
     main = {k: b.stats[k] for k in ("dps", "ehp", "weakest", "weakest_hit")}
     low = [k[:-6] for k in ("FireResist", "ColdResist", "LightningResist") if b.more[k] < 75]
-    return {"name": b.name, "label": b.label, "skill": b.skill, "family": what(b.family), "switched": b.switched, **main,
+    free, seen = max(0, b.more.get("SpiritUnreserved", 0)), {}
+    for m in b.about.get("minions", []): seen.setdefault(m["name"], {"name": m["name"], "count": m["count"], "more": int(free / m["each"] + 1e-6)})
+    return {"minions": list(seen.values()), "name": b.name, "label": b.label, "skill": b.skill, "family": what(b.family), "switched": b.switched, **main,
             "more": [[NAMES.get(k, k), 100 * b.more[k] if k == "EffectiveMovementSpeedMod" else b.more[k]] for k in SHOWN], "low": low}
 
 
@@ -104,18 +106,19 @@ def test(found, damage=""):
 
 def modifiers(found, damage=""):
     speed = lambda m: "increased Movement Speed" in m["text"] and not m["special"]  # the numbers do not show what it is worth
-    keep = ("id", "side", "text", "tiers", "unread", "special")
+    first = lambda m: speed(m) or m["spirit"]
+    keep = ("id", "side", "text", "tiers", "unread", "special", "spirit")
     return {k: found[k] for k in ("slot", "named", "base", "level", "bases", "limit")} | {
-        "modifiers": [{k: m[k] for k in keep} | {"useful": m["score"] > 0.002 or speed(m), "speed": speed(m), "effect": effect(m["after"], found["before"], damage)} for m in sorted(found["modifiers"], key=lambda m: not speed(m))]}
+        "modifiers": [{k: m[k] for k in keep} | {"useful": m["score"] > 0.002 or bool(first(m)), "speed": speed(m), "effect": effect(m["after"], found["before"], damage)} for m in sorted(found["modifiers"], key=lambda m: (not speed(m), not m["spirit"]))]}
 
 
-def crafting(c, item, finished, rate, link, seen=None, damage=""):
+def crafting(c, item, finished, rate, link, seen=None, damage="", patch=None):
     """A craft_plan.Craft, with the finished item tried on the build and the search for one."""
     seen, tell = seen or Seen(), lambda ex: money(ex, rate)
     listed = f"PoE2DB's community estimates cover {100 * c.known:.0f}% of the modifiers on this base." if c.known is not None else \
         "Nobody has estimated the odds for this base, so every modifier is taken to be equally likely."
     return {"base": c.base.info["base"], "level": c.base.item.level, "goal": [{"text": w.name, "side": w.side, "must": w.must} for w in c.wants],
-            "need": c.planner.need, "average": tell(c.average), "half": tell(c.chance_cost(.5)), "bad": tell(c.chance_cost(.9)),
+            "need": c.planner.need, "patch": patch, "average": tell(c.average), "half": tell(c.chance_cost(.5)), "bad": tell(c.chance_cost(.9)),
             "low": tell(c.low), "high": tell(c.high), "spread": c.high > 1.05 * c.low, "settled": c.planner.converged,
             "plain": tell(c.planner.base_price), "one": len(c.wants) > 4, "odds": listed,
             "steps": [{"state": c.said.describe(s), "do": act, "times": n} for s, act, n in sorted(c.visits, key=lambda v: -v[2])[:STEPS] if n >= 0.05],

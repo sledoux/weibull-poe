@@ -39,7 +39,8 @@ On the same page you can also:
   way to make it, what it costs on average and in a bad run, and what a finished one should cost to be the better deal.
   Crafting odds are community estimates; the game does not publish them.
 
-Everything runs on your computer and your builds are never uploaded; only item prices are downloaded. Weibull was checked
+Everything runs on your computer and your builds are never uploaded; only item prices, crafting odds and the newest
+patch number are downloaded (from poe.ninja and PoE2DB). Weibull was checked
 with Path of Building 0.27.0. Set `POB_DIR` if yours is not in its default folder.
 
 ## Command line

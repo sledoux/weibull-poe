@@ -17,6 +17,7 @@ from .craft_plan import link as craft_link
 from .free_fixes import DEATHS, GOALS, HITS, PARRY_EVERY, aim
 from .library import Library
 from .market import market
+from .patch import warning as patch_warning
 from .pob import find_pob
 from .prices import Seen, read as read_price
 from .workshop import GEAR, LEVEL, LONGEST, MOST, Bench, places
@@ -78,8 +79,9 @@ def workbench(kind, xml, goal, parry_every, more, prices, rate, seen, damage, te
         tell("Trying every modifier on your build")
         return report.modifiers(bench.modifiers(more["slot"], more["base"], more["level"]), damage)
     tell("Working out the cheapest way to craft it")
+    patch = patch_warning()  # first: a new patch makes the saved odds out of date
     c, item, finished = bench.plan(more["slot"], more["base"], more["level"], more["wants"], more["need"], prices)
-    return report.crafting(c, item, finished, rate, craft_link, seen, damage)
+    return report.crafting(c, item, finished, rate, craft_link, seen, damage, patch)
 
 
 def _child(pipe, args):

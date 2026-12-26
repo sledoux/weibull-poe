@@ -128,6 +128,11 @@ def sure(p):
     return not p.doubts and p.chance >= SURE
 
 
+def hopeful(p):
+    """Its numbers are a best case, so they say little next to the others'."""
+    return any(d.startswith("PoB assumes the condition") for d in p.doubts)
+
+
 def choose(finder, proposals, budgets):
     """Best plan for each budget: the better of 'biggest gain first' and 'most gain per orb first'."""
     ready = [p for p in proposals if sure(p) and p.cost.likely is not None]
@@ -232,5 +237,6 @@ def advise(xml, budgets, goal="balanced", options=None, parry_every=PARRY_EVERY,
         judged = finder.judge(fill_in([again(p) for p in found.proposals], prices, seen or Seen(), found.versions))
         plans = choose(finder, judged, budgets)
         check = to_check(finder, [p for p in judged if p.cost.likely is None and sure(p)], plans[-1])
+    judged.sort(key=hopeful)  # stable: the best stays first otherwise
     best = {name: [p for p in judged if p.source == name][:keep] for name in found.seconds}
     return Advice(plans, best, check, prices, [p for p in judged if not sure(p)], found.seconds, found.failed, found)

@@ -117,20 +117,37 @@ class Bench:
         tiers = [sorted(ms, key=lambda m: (-m.level, m.id)) for ms in out.values()]
         return {ms[0].id: ms for ms in tiers}
 
+    def staying(self, names):
+        """Off-hand bases that do not come off again: a bow keeps quivers, a two-handed weapon nothing."""
+        first = {n["kind"]: n["name"] for n in reversed(names)}
+        stays = {}
+        for kind, name in first.items():
+            r = self.f.try_change(self.worn(OFFHAND, self.gear.blank(OFFHAND, name, LEVEL)))
+            stays[kind] = r is not None and not r[0].get("OffhandDropped")
+        return [n for n in names if stays[n["kind"]]]
+
+    def usable(self, names):
+        """The best base for an empty place: the first one the character has the attributes for."""
+        mine = self.f.base[0]
+        fits = [n for n in names if all((n["needs"] or {}).get(a, 0) <= mine[a] for a in ("Str", "Dex", "Int"))]
+        return (fits or names or [{"name": None}])[0]["name"]
+
     def modifiers(self, slot, name=None, level=LEVEL):
         """What can be crafted there, with what each modifier does alone on an otherwise empty item."""
         worn = plain(self.gear.worn(slot)) if slot in self.slots() else None
         names = plain(self.gear.names(slot)) if slot in self.slots() else []
-        name = name or (worn and worn["base"] in {n["name"] for n in names} and worn["base"]) or (names and names[0]["name"])
+        if slot == OFFHAND and not (names := self.staying(names)): raise ValueError("Your weapon needs both hands, so nothing fits in your off-hand.")
+        name = name or (worn and worn["base"] in {n["name"] for n in names} and worn["base"]) or self.usable(names)
         w, f = self.base(slot, name, level), self.f
         found = self.families(w)
         empty, *each = f.try_all([self.worn(slot, w.text([])), *(self.worn(slot, w.text([Affix(ms[0])])) for ms in found.values())])
-        if empty is None: raise ValueError(f"{name} does not fit there. Pick a base from the list.")
+        if empty is None or empty[0].get("OffhandDropped"): raise ValueError(f"{name} does not fit there. Pick a base from the list.")
         reader, before, out = Reader(f), summary(empty), []
         for (id_, ms), r in zip(found.items(), each):
             if r is None: continue
             out.append({"id": id_, "side": ms[0].side, "text": show(ms[0]), "tiers": [{"id": m.id, "text": show(m), "level": m.level} for m in ms],
                         "after": summary(r), "score": score(r, empty, f.goal), "unread": any(reader.unread(l) for l in ms[0].lines),
+                        "spirit": max(0, round(r[0]["SpiritUnreserved"] - empty[0]["SpiritUnreserved"])) if "Spirit" in show(ms[0]) else 0,
                         "special": {"Desecrated": "from bones only", "Alloy": "from an alloy only"}.get(ms[0].source)})
         return {"slot": slot, "named": self.named(slot), "base": name, "level": level, "bases": [n["name"] for n in names], "before": before,
                 "limit": 2 if w.item.jewel else 3, "modifiers": sorted(out, key=lambda m: (-m["score"], m["text"]))}

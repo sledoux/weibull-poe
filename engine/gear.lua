@@ -176,7 +176,8 @@ function gear.names(slot)
     local name = b.name
     if name and not seen[name] and not b.hidden and not b.tags.runeforged and not b.tags.not_for_sale and b.type ~= "Flask" and b.type ~= "Charm" and (b.req.level or 0) <= build.characterLevel then
       local item = new("Item"):Item("Rarity: NORMAL\n" .. name .. "\nImplicits: 0")
-      if item.base and fits(item, slot) then seen[name] = true; out[#out + 1] = { name = name, level = b.req.level or 0, kind = kind(b) } end
+      if item.base and fits(item, slot) then seen[name] = true; out[#out + 1] = { name = name, level = b.req.level or 0, kind = kind(b),
+        needs = { Str = b.req.str or 0, Dex = b.req.dex or 0, Int = b.req.int or 0 } } end
     end
   end
   table.sort(out, function(a, b)

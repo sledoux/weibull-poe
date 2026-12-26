@@ -15,12 +15,14 @@ return function(b)
   build.characterLevel, build.characterLevelAutoMode = b.level, false
   local left = b.points
   for _, name in ipairs(b.notables) do
-    local best
+    local best, have
     for _, n in pairs(spec.nodes) do
+      have = have or n.dn == name and n.alloc  -- on the way to an earlier one
       if n.dn == name and n.path and not n.alloc and (not best or #n.path < #best.path) then best = n end
     end
-    if not best then error("no notable " .. name) end
-    if #best.path <= left then left = left - #best.path; spec:AllocNode(best) else error(name .. " needs " .. #best.path .. ", left " .. left) end
+    if not best and not have then error("no notable " .. name) end
+    if have then
+    elseif #best.path <= left then left = left - #best.path; spec:AllocNode(best) else error(name .. " needs " .. #best.path .. ", left " .. left) end
   end
   for slot, raw in pairs(b.items) do
     local item = new("Item"):Item(raw)
@@ -62,6 +64,14 @@ EVASION = {
     "Boots": rare("Drakeskin Boots", "30% increased Movement Speed", "+80 to maximum Life", *RES[:2]),
     "Amulet": rare("Stellar Amulet", "+150 to Dexterity", "+60 to maximum Life", RES[2], quality=0),
 }
+ARMOUR = {
+    "Helmet": rare("Imperial Greathelm", "90% increased Armour", "+90 to maximum Life", *RES[:2]),
+    "Body Armour": rare("Warlord Cuirass", "100% increased Armour", "+110 to maximum Life", *RES[1:]),
+    "Gloves": rare("Massive Mitts", "80% increased Armour", "+80 to maximum Life", RES[0], RES[2]),
+    "Boots": rare("Tasalian Greaves", "30% increased Movement Speed", "+80 to maximum Life", *RES[:2]),
+    "Belt": rare("Heavy Belt", "+100 to maximum Life", "+30 to Strength", RES[1], quality=0),
+    "Amulet": rare("Stellar Amulet", "+100 to Strength", "+60 to maximum Life", RES[2], quality=0),
+}
 BUILDS = {
     # Three of the same kind: "mine" is mediocre all round, the others are better in one direction each.
     "spark-mine": dict(**{"class": "Sorceress"}, ascendancy="Stormweaver", level=90, points=60, notables=["Raw Power", "Pure Energy", "Open Mind"],
@@ -78,6 +88,20 @@ BUILDS = {
         skills=["Lightning Arrow 19/0  1\n"]),
     "dot": dict(**{"class": "Witch"}, ascendancy="Lich", level=90, points=60, notables=["Raw Destruction", "Entropy", "Pure Energy"],
         items=ES_GEAR | {"Weapon 1": WAND}, skills=["Essence Drain 19/0  1\n", "Contagion 19/0  1\n"]),
+    "minion": dict(**{"class": "Witch"}, ascendancy="Infernalist", level=90, points=60, notables=["Raw Destruction", "Living Death", "Power of the Dead"],
+        items=ES_GEAR | {"Weapon 1": rare("Hallowed Sceptre", "60% increased Spirit", "Allies in your Presence deal 60% increased Damage", quality=0)},
+        skills=["Skeletal Arsonist 19/0  1\n", "Skeletal Sniper 19/0  1\n"]),
+    "slam": dict(**{"class": "Warrior"}, ascendancy="Titan", level=90, points=70, notables=["Brutal", "Relentless", "Devastation", "Smash", "Sturdy Metal"],
+        items=ARMOUR | {"Weapon 1": rare("Ruination Maul", "Adds 60 to 110 Physical Damage", "150% increased Physical Damage", "+4 to Level of all Melee Skills")},
+        skills=["Earthquake 19/0  1\n", "Hammer of the Gods 19/0  1\n"]),
+    "quarterstaff": dict(**{"class": "Monk"}, ascendancy="Invoker", level=90, points=60, notables=["Flow Like Water", "Essence of the Storm", "Mindful Awareness"],
+        items=EVASION | {"Weapon 1": rare("Striking Quarterstaff", "Adds 60 to 110 Physical Damage", "150% increased Physical Damage", "20% increased Attack Speed"),
+                         "Amulet": rare("Stellar Amulet", "+115 to Dexterity", "+100 to Intelligence", RES[2], quality=0)},
+        skills=["Tempest Flurry 19/0  1\n"]),
+    "crossbow": dict(**{"class": "Mercenary"}, ascendancy="Witchhunter", level=90, points=60, notables=["Remorseless", "Battle-hardened", "Specialised Shots"],
+        items=ARMOUR | {"Weapon 1": rare("Siege Crossbow", "Adds 60 to 110 Physical Damage", "150% increased Physical Damage", "20% increased Attack Speed"),
+                        "Ring 1": rare("Emerald Ring", "+30 to Dexterity", "+60 to maximum Life", RES[0], quality=0)},
+        skills=["Armour Piercing Rounds 19/0  1\n"]),
 }
 
 
@@ -104,6 +128,7 @@ if __name__ == "__main__":
         sys.exit()
     make = pob.lua.execute(LUA)
     for name, b in BUILDS.items():
+        if sys.argv[1:] and name not in sys.argv[1:]: continue
         xml = make(pob.table(b)).encode("latin-1")
         (OUT / f"{name}.xml").write_bytes(xml)
         print(name, len(xml))

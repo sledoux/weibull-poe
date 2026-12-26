@@ -110,7 +110,7 @@ a { color:var(--accent); } .error { color:var(--down); font-weight:600; } .error
   <b>Rune, socket</b>: runes go into sockets, and an Artificer's Orb adds a socket.<br>
   <b>div, ex</b>: Divine Orbs and Exalted Orbs, the currencies players trade with.</p>
 </details>
-<p class="soft" style="margin-top:16px"><small>Everything runs on this computer, and your builds are never uploaded. Only item prices are downloaded, from poe.ninja. Weibull never visits the trade site: you open the searches. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</small></p>
+<p class="soft" style="margin-top:16px"><small>Everything runs on this computer, and your builds are never uploaded. Only item prices (from poe.ninja), crafting odds and the newest patch number (from PoE2DB) are downloaded. Weibull never visits the trade site: you open the searches. This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</small></p>
 </main>
 <script>
 "use strict";
@@ -201,6 +201,8 @@ function showCard(b) {
   $("card").replaceChildren(h("h3", {}, b.label), numbers(b),
     h("p", { className: "soft" }, b.more.filter(m => m[1]).map(([k, v]) => `${k} ${num(v)}${/res$|speed$/.test(k) ? "%" : ""}`).join(" · ")),
     ...(b.low.length ? [h("p", { className: "warn" }, `Below 75% resistance: ${b.low.join(", ")}. Fixing this first is usually the cheapest way to survive.`)] : []),
+    ...((b.minions || []).length ? [h("p", { className: "soft" }, `Counted here: ${b.minions.map(m => `${m.count} × ${m.name}`).join(", ")}. If you have more, set their Count in Path of Building and copy the code again.`),
+      ...(b.minions.some(m => m.more) ? [h("p", { className: "warn" }, `You have Spirit left for ${b.minions.filter(m => m.more).map(m => `${m.more} more ${m.name}`).join(", or ")}.`)] : [])] : []),
     ...(b.switched ? [h("p", { className: "warn" }, `Judged on ${b.skill}, because it does far more damage than the main skill picked in Path of Building.`)] : []));
 }
 
@@ -282,7 +284,7 @@ function showModifiers(r) {
     const save = () => { want.selectedIndex ? picks.set(m.id, { id: tier.value, must: want.selectedIndex === 2, side: m.side }) : picks.delete(m.id); tier.hidden = !want.selectedIndex; count(); };
     want.onchange = tier.onchange = save; tier.hidden = true;
     return h("div", { className: "pick" }, h("div", {}, h("b", {}, m.text), " ", h("small", { className: "soft" }, m.side.toLowerCase() + (m.special ? `, ${m.special}` : "")),
-      m.unread ? h("div", { className: "warn" }, "Path of Building does not calculate this.") : m.speed ? h("div", { className: "soft" }, "Not part of damage or survival, but most players want it: you move faster everywhere.") : effect(m.effect)), h("div", { className: "choose" }, want, tier));
+      m.unread ? h("div", { className: "warn" }, "Path of Building does not calculate this.") : m.spirit ? [effect(m.effect), h("div", { className: "soft" }, `Also gives ${m.spirit} Spirit, for more minions, auras or other lasting skills. The gains above do not count what you do with it.`)] : m.speed ? h("div", { className: "soft" }, "Not part of damage or survival, but most players want it: you move faster everywhere.") : effect(m.effect)), h("div", { className: "choose" }, want, tier));
   };
   go.onclick = () => act("crafterror", () => start("craft", { slot: r.slot, base: r.base, level: r.level, need: +need.value, wants: [...picks.values()].map(p => ({ id: p.id, must: p.must })) }));
   const first = r.modifiers.filter(m => m.useful).slice(0, 12), rest = r.modifiers.filter(m => !first.includes(m));
@@ -296,6 +298,7 @@ function showModifiers(r) {
 }
 function showCraft(c) {
   const f = c.finished, out = [];
+  if (c.patch) out.push(h("p", { className: "warn", role: "alert" }, c.patch));
   out.push(h("h3", {}, `Crafting ${c.base}, item level ${c.level}`),
     h("p", {}, `${c.need < c.goal.length ? `Any ${c.need} of these${c.goal.some(g => g.must) ? ", with every must" : ""}` : "All of these"}:`), list(c.goal.map(g => g.text + " or better" + (c.need < c.goal.length && g.must ? " (must)" : ""))),
     h("div", { className: "numbers" }, [["On average", c.average], ["Half the time, less than", c.half], ["1 time in 10, more than", c.bad]].filter(x => x[1]).map(([k, v]) => h("div", {}, h("b", {}, v), h("small", { className: "soft" }, k)))),
