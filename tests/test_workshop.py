@@ -75,6 +75,27 @@ class WorkshopTest(unittest.TestCase):
             with self.assertRaises(ValueError): self.bench.test(text, Prices)
         self.assertNotIn("Asking Price: 3", tidy("Rarity: Rare\nAsking Price: 3"))
 
+    def test_the_games_own_layout(self):
+        game = ("Item Class: Boots\r\nRarity: Rare\r\nKraken Stride\r\nDrakeskin Boots\r\n--------\r\nQuality: +20% (augmented)\r\n--------\r\nRequirements:\r\n"
+                "Level: 75\r\nDex: 117\r\n--------\r\nItem Level: 82\r\n--------\r\n{ Prefix Modifier \"X\" (Tier: 2) }\r\n+110(100-119) to maximum Life\r\n")
+        plain = "Rarity: Rare\nKraken Stride\nDrakeskin Boots\nItem Level: 82\n+110 to maximum Life"
+        a, b = self.bench.test(game), self.bench.test(plain)
+        self.assertEqual(a["unread"], [])
+        self.assertEqual(a["places"][0]["after"], b["places"][0]["after"])
+        for text, why in ((game + game, "more than one"), (game + "Unidentified", "unidentified")):
+            with self.assertRaisesRegex(ValueError, why): self.bench.test(text)
+
+    def test_flavour_text_is_not_a_modifier(self):
+        got = self.bench.gear.unread("Rarity: Unique\nMegalomaniac\nDiamond\n--------\nAllocates Fortified Flask (enchant)\n--------\nAnything a poet wrote\n--------\nCorrupted")
+        self.assertEqual(list(got.values()), [])
+
+    def test_gloves_that_ignore_a_weapons_strength(self):
+        club = "Rarity: RARE\nX\nTotemic Greatclub\nItem Level: 82\nImplicits: 0\n+900 Strength Requirement"
+        gloves = "Rarity: UNIQUE\nTreefingers\nRiveted Mitts\nImplicits: 0\n{}Giant's Blood"
+        need = [self.bench.f.pob.equip({"Weapon 1": club, "Weapon 2": None, "Gloves": gloves.format(line)})[0].get("ReqStr", 0)
+                for line in ("", "Ignore Strength Requirements of main hand Weapon\n")]
+        self.assertGreater(need[0], 900); self.assertLess(need[1], 300)
+
     def test_modifiers_and_a_craft(self):
         got = self.bench.modifiers("Boots", "Drakeskin Boots")
         self.assertEqual(got["base"], "Drakeskin Boots"); self.assertIn("Drakeskin Boots", got["bases"])

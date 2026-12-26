@@ -7,8 +7,36 @@ local function plain(out)
   end
   return t
 end
+-- PoB does not calculate these lines, and would call a build that relies on them short of Strength.
+local IGNORES = {
+  ["Ignore Strength Requirements of main hand Weapon"] = function(r) return r.source == "Item" and r.sourceItem.base.weapon and r.sourceSlot:find("^Weapon 1") end,
+  ["Ignore Strength Requirements to equip Melee Weapons and Melee Skills"] = function(r)
+    if r.source == "Item" then local w = r.sourceItem.base.weapon and build.data.weaponTypeInfo[r.sourceItem.base.type]; return w and w.melee end
+    return r.source == "Gem" and r.sourceGem.gemData and r.sourceGem.gemData.tags.melee
+  end,
+}
+local function ignore_requirements(env)
+  for _, item in pairs(env.player.itemList or {}) do
+    for _, l in ipairs(item.explicitModLines or {}) do
+      local ignored = IGNORES[l.line]
+      if ignored and item:CheckModLineVariant(l) then
+        for i, r in ipairs(env.requirementsTable or {}) do
+          if (r.Str or 0) > 0 and ignored(r) then env.requirementsTable[i] = setmetatable({ Str = 0 }, { __index = r }) end
+        end
+      end
+    end
+  end
+end
+local seen_calcs
 function api.load(xml)
   loadBuildFromXML(xml, "import")
+  local calcs = build.calcsTab.calcs
+  if calcs ~= seen_calcs then
+    local perform = calcs.perform
+    calcs.perform = function(env, ...) ignore_requirements(env); return perform(env, ...) end
+    seen_calcs = calcs
+    build.calcsTab:BuildOutput()
+  end
   local out = build.calcsTab.mainOutput
   return plain(out), plain(out.Minion)
 end

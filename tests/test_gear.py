@@ -70,10 +70,11 @@ class GearTest(unittest.TestCase):
         self.assertFalse(g.legal(g.measure([bare])[0], bare))
         heavy = {"Body Armour": "Rarity: RARE\nTarget\nSacramental Robe\nImplicits: 0"}
         r = g.measure([heavy])[0]
-        self.assertIn(("Int", "Body Armour"), g.unmet(r, heavy))  # too much Intelligence for this character
+        self.assertIn(("Int", "Body Armour"), g.unmet(r))  # too much Intelligence for this character
         # gloves that let the character ignore the weapon's requirement
-        self.assertNotIn(("Str", "Weapon 1"), g.unmet(g.base, {}))
-        self.assertIn(("Str", "Weapon 1"), g.unmet(g.base, {"Gloves": "Rarity: RARE\nTarget\nRiveted Mitts\nImplicits: 0"}))
+        self.assertNotIn(("Str", "Weapon 1"), g.unmet(g.base))
+        other = {"Gloves": "Rarity: RARE\nTarget\nRiveted Mitts\nImplicits: 0", "Weapon 2": None}  # without Giant's Blood the off-hand comes off
+        self.assertIn(("Str", "Weapon 1"), g.unmet(g.measure([other])[0]))
 
     def test_uniques_are_current_and_wearable(self):
         found = plain(self.g.lua.uniques("Belt"))

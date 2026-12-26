@@ -26,6 +26,7 @@ class EngineTest(unittest.TestCase):
             stats = dict(re.findall(rf'<{tag} stat="([^"]+)" value="([^"]+)"', XML.decode()))
             self.assertTrue(stats)
             for k, v in stats.items():
+                if k == "ReqStr": continue  # PoB does not know gloves that ignore the weapon's Strength requirement, see api.lua
                 if k in got or float(v):
                     self.assertAlmostEqual(got[k], float(v), delta=1e-6 * max(1, abs(float(v))), msg=k)
 

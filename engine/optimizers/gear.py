@@ -86,7 +86,7 @@ class Gear:
         self.worn = {s: ff.plain(self.lua.worn(s)) for s in SLOTS}
         self.slots = list(options.get("slots") or SLOTS)
         self.base = _measure(finder, {})
-        self.ignores = self.ignores_requirements({})
+        self.ignores = any(i and IGNORES_REQ.search(i["text"]) for i in self.worn.values())
         self.weights, self.killer = ff.weights(finder.goal)
         self.objectives = {"best overall": self.weights, "weakest hit": (0.1, 0.2, 0.7)}
         self.needs = self.requirements()
@@ -99,10 +99,6 @@ class Gear:
 
     # -- what the build needs ------------------------------------------------------------------
 
-    def ignores_requirements(self, changes):
-        texts = [changes[s] if s in changes else (self.worn[s] or {}).get("text") for s in SLOTS]
-        return any(t and IGNORES_REQ.search(t) for t in texts)
-
     def requirements(self):
         """[(which stats, key, least value)] that a new item set has to reach."""
         p, m, _ = self.base
@@ -114,15 +110,14 @@ class Gear:
             out += [(1, r + "ResistTotal", m.get(r + "Resist", 0)) for r in RESISTS if r + "ResistTotal" in m] + [(1, "Life", 0.97 * m["Life"])]
         return out
 
-    def unmet(self, stats, changes):
+    def unmet(self, stats):
         """Equipment whose attribute requirement is not reached."""
-        p, ignores = stats[0], self.ignores_requirements(changes)
-        return {(a, s) for a in ATTRS for s in SLOTS
-                if p.get(f"{a}RequirementsOn{s}", 0) > p[a] and not (ignores and a == "Str" and s == "Weapon 1")}
+        p = stats[0]
+        return {(a, s) for a in ATTRS for s in SLOTS if p.get(f"{a}RequirementsOn{s}", 0) > p[a]}
 
     def legal(self, stats, changes):
         return (stats is not None and (not stats[2] or self.base[2]) and not ff.breaks_build(stats, self.f.base)
-                and self.unmet(stats, changes) <= self.unmet(self.base, {}))
+                and self.unmet(stats) <= self.unmet(self.base))
 
     def score(self, stats, weights=None):
         return self.points(self.vector(stats), weights or self.weights)
@@ -186,8 +181,7 @@ class Gear:
 
     def base_needs(self, slot, p):
         """{position of an attribute in the vector: what the base itself asks for}"""
-        return {7 + i: p.get(f"{k}RequirementsOn{slot}", 0) for i, (_, k, _) in enumerate(self.needs)
-                if k in ATTRS and not (k == "Str" and slot == "Weapon 1" and self.ignores)}
+        return {7 + i: p.get(f"{k}RequirementsOn{slot}", 0) for i, (_, k, _) in enumerate(self.needs) if k in ATTRS}
 
     def as_good_as_worn(self, slot, a, tier):
         """Movement speed, attributes, Spirit and companion life are kept, not improved: ask for the tier worn now."""

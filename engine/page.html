@@ -22,7 +22,7 @@ button.plain { background:none; color:var(--accent); } button.small { padding:2p
 button:disabled { opacity:.5; cursor:default; }
 :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
 .row { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:end; margin:12px 0; }
-label.field { display:grid; gap:4px; font-size:14px; color:var(--soft); } label.field > * { font-size:16px; color:var(--ink); }
+label.field { display:grid; gap:4px; max-width:100%; font-size:14px; color:var(--soft); } label.field > * { font-size:16px; color:var(--ink); }
 .numbers { display:flex; flex-wrap:wrap; gap:8px 32px; margin:12px 0; } .numbers b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
 .scroll { overflow-x:auto; } table { border-collapse:collapse; font-variant-numeric:tabular-nums; } th, td { padding:5px 14px 5px 0; text-align:right; white-space:nowrap; border-bottom:1px solid var(--line); }
 th:first-child, td:first-child { text-align:left; } thead th { color:var(--soft); font-weight:600; }
@@ -264,11 +264,13 @@ function showModifiers(r) {
   base.value = r.base;
   const need = h("select"), go = h("button", { disabled: true }, "Plan the craft"), said = h("p", { className: "soft", role: "status" });
   base.onchange = level.onchange = () => act("crafterror", () => start("modifiers", { slot: r.slot, base: base.value, level: +level.value }));
+  let chosen = 0;
+  need.onchange = () => { chosen = +need.value; };
   const count = () => {
-    const all = [...picks.values()], must = all.filter(p => p.must).length, old = +need.value;
+    const all = [...picks.values()], must = all.filter(p => p.must).length;
     go.disabled = !all.length;
-    need.replaceChildren(...all.map((_, i) => i + 1).filter(n => n >= Math.max(1, must)).map(n => h("option", { value: n }, n === all.length ? `all ${n}` : `any ${n}, with every must`)));
-    need.value = old >= Math.max(1, must) && old < all.length ? old : all.length;
+    need.replaceChildren(...all.map((_, i) => i + 1).filter(n => n >= Math.max(1, must)).map(n => h("option", { value: n }, n === all.length ? `all ${n}` : must ? `any ${n}, with every must` : `any ${n}`)));
+    need.value = chosen >= Math.max(1, must) && chosen < all.length ? chosen : all.length;  // all of them, unless the player said otherwise
     const sides = ["Prefix", "Suffix"].map(s => all.filter(p => p.side === s).length);
     said.className = Math.max(...sides) > r.limit ? "warn" : "soft";
     said.textContent = `${sides[0]} of ${r.limit} prefixes and ${sides[1]} of ${r.limit} suffixes picked.` + (all.length > 4 ? " With five or more, this takes a minute or two." : "");
@@ -295,7 +297,7 @@ function showModifiers(r) {
 function showCraft(c) {
   const f = c.finished, out = [];
   out.push(h("h3", {}, `Crafting ${c.base}, item level ${c.level}`),
-    h("p", {}, `${c.need < c.goal.length ? `Any ${c.need} of these, with every must` : "All of these"}:`), list(c.goal.map(g => g.text + " or better" + (c.need < c.goal.length && g.must ? " (must)" : ""))),
+    h("p", {}, `${c.need < c.goal.length ? `Any ${c.need} of these${c.goal.some(g => g.must) ? ", with every must" : ""}` : "All of these"}:`), list(c.goal.map(g => g.text + " or better" + (c.need < c.goal.length && g.must ? " (must)" : ""))),
     h("div", { className: "numbers" }, [["On average", c.average], ["Half the time, less than", c.half], ["1 time in 10, more than", c.bad]].filter(x => x[1]).map(([k, v]) => h("div", {}, h("b", {}, v), h("small", { className: "soft" }, k)))),
     h("p", {}, h("b", {}, `Look for a finished one first. If it costs less than ${c.average}, buy it instead of crafting.`)), priceBox(f));
   if (c.item && !c.item.better) out.push(h("p", { className: "down" }, h("b", {}, "Even finished, this would not beat what you wear. Pick more modifiers or better tiers.")));

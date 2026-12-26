@@ -79,6 +79,26 @@ function gear.without_lines(raw)
   return out
 end
 
+-- The lines of an item PoB does not calculate. A unique's flavour text looks like one, so there only its real modifiers count.
+function gear.unread(raw)
+  local item, out, real = new("Item"):Item(raw), {}, nil
+  local shape = function(line) return (line:gsub("%([%d%.%-]+%)", "#"):gsub("[%d%.]+", "#"):lower()) end
+  if item.rarity == "UNIQUE" then
+    for _, list in pairs(data.uniques) do
+      for _, text in ipairs(list) do
+        if text:match("^%s*([^\n]+)") == item.title then
+          real = real or {}
+          for l in text:gmatch("[^\n]+") do real[shape(l:gsub("{[^}]*}", ""))] = true end
+        end
+      end
+    end
+  end
+  for _, l in ipairs(lines_of(item)) do
+    if l.unread and (not real or real[shape(l.line)]) then out[#out + 1] = l.line end
+  end
+  return out
+end
+
 -- Blank rare items for a slot, one per base worth looking at. have = attributes the character has to spare.
 function gear.bases(slot, types, have)
   local old, out = worn(slot), {}

@@ -14,6 +14,7 @@ from .trade_links import NUMBER
 LEVEL = 82             # item level where every modifier can appear
 CHEAP = 1.0            # runes up to this many Divine Orbs are assumed when an item is tried on
 MOST = 6               # modifiers in one craft; more would take far too long
+SHORTLIST = 20         # runes worth trying again in the next socket, after all were tried in the first
 LONGEST = 5000         # characters in one item
 OFFHAND = "Weapon 2"
 GEAR = ["Weapon 1", OFFHAND, "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"]
@@ -56,10 +57,14 @@ class Bench:
         try:
             f.pob.api.apply_item(slot, raw)
             f.base, done = f.pob.equip(), [f"add {added} socket{'s' * (added > 1)} with an Artificer's Orb{' each' * (added > 1)}"] * bool(added)
+            good = None
             for _ in range(4):  # sockets
-                ideas = [c for c in f.items() if c.kind == "rune" and c.args[0] == slot and prices and (prices.price(c.args[2]) or 1e9) <= limit]
-                best = next(iter(f.rate(ideas)), None)
-                if not best: break
+                ideas = [c for c in f.items() if c.kind == "rune" and c.args[0] == slot and prices and (prices.price(c.args[2]) or 1e9) <= limit
+                         and (good is None or c.args[2] in good)]
+                rated = f.rate(ideas)
+                if not rated: break
+                best = rated[0]
+                good = good or set(list(dict.fromkeys(c.args[2] for c in rated))[:SHORTLIST])
                 f.apply_change(best)
                 f.base = f.pob.equip()
                 done.append(best.title.split(": ", 1)[1])
@@ -93,8 +98,7 @@ class Bench:
         if not fits: raise ValueError("Path of Building cannot read this as an item your character could wear. Copy the whole item: hover it in the game and press Ctrl+C.")
         out = [t for s in fits if (t := self.tried(s, raw, prices))]
         if not out: raise ValueError("Your character cannot wear this item.")
-        lines = plain(self.gear.without_lines(raw)) or []
-        return {"places": sorted(out, key=lambda t: -t["score"]), "unread": [l["line"] for l in lines if l["unread"]]}
+        return {"places": sorted(out, key=lambda t: -t["score"]), "unread": plain(self.gear.unread(raw)) or []}
 
     # -- crafting --------------------------------------------------------------------------------
 
@@ -165,5 +169,9 @@ def tidy(text):
     if len(text) > LONGEST: raise ValueError("That is too long for one item. Copy a single item.")
     rows = [re.sub(r"\s+", " ", l).strip() for l in text.replace("\r", "").split("\n")]
     rows = [l for l in rows if l and not l.startswith(("Item Class:", "{ ")) and not re.match(r"~(b/o|price)|Note:|Asking Price|Fee:", l, re.I)]
-    if not any(l.lower().startswith("rarity:") for l in rows): raise ValueError('That is not an item. A copied item has a line starting with "Rarity:".')
+    count = sum(l.lower().startswith("rarity:") for l in rows)
+    if count > 1: raise ValueError("That is more than one item. Paste one at a time.")
+    if "Unidentified" in rows: raise ValueError("That item is unidentified, so nobody knows its modifiers yet.")
+    rows = [l for l in rows if not re.fullmatch(r"(Str|Dex|Int|Strength|Dexterity|Intelligence): \d+.*|Requires:? .*", l)]
+    if not count: raise ValueError('That is not an item. A copied item has a line starting with "Rarity:".')
     return "\n".join(rows)
