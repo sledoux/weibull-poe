@@ -132,7 +132,7 @@ All from the item text on [PoE2DB][omen]. Each changes the next matching currenc
 | Chaos | Sinistral / Dextral Erasure: *removes* a prefix / suffix. Whittling: removes the lowest-level modifier |
 | Annulment | Sinistral / Dextral: prefix / suffix. Greater: removes two. Light: only desecrated |
 | Perfect and corrupted essences, alloys | Sinistral / Dextral Crystallisation: removes a prefix / suffix |
-| Bones | Sinistral / Dextral Necromancy: prefix / suffix. Abyssal Echoes: reroll the options once. Sovereign / Liege / Blackblooded: a certain Ulaman / Amanamu / Kurgal modifier (weapons, jewellery). Putrefaction: replaces everything with up to 6 and corrupts |
+| Bones | Sinistral / Dextral Necromancy: prefix / suffix. Abyssal Echoes: reroll the options once. Sovereign / Liege / Blackblooded: a certain Ulaman / Amanamu / Kurgal modifier (weapons, rings, amulets; not belts). Putrefaction: replaces everything with up to 6 and corrupts |
 | Divine | Blessed: implicits only. Sanctification: sanctifies a Rare, multiplying its values by 0.78 to 1.22 ([guide][mythras]), which ends most crafting |
 | Vaal | Corruption: never "nothing" |
 | Chance | Chance: does not destroy the item. Ancients: random Unique of that class |

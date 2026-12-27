@@ -212,6 +212,16 @@ def replace_blank(item):
     return Item(item.level, "NORMAL", (), item.jewel)
 
 
+class Lords(unittest.TestCase):
+    def test_abyss_lord_omens_skip_belts(self):
+        """The omens say "Weapon or Jewellery"; a belt is neither."""
+        for type_, weapon, works in (("Belt", False, False), ("Body Armour", False, False), ("Ring", False, True), ("Amulet", False, True), ("Bow", True, True)):
+            p = Planner.__new__(Planner)
+            p.info, p.good = {"type": type_, "weapon": weapon}, [Mod.__new__(Mod)]
+            object.__setattr__(p.good[0], "tags", ("ulaman_mod",))
+            with self.subTest(type_): self.assertEqual(p.lords(), ["ulaman_mod"] if works else [])
+
+
 class Weights(unittest.TestCase):
     def test_read_page(self):
         text = 'x new ModsView({"normal":[{"Level":"60","DropChance":"500","str":"+(5<span>—</span>8)</span> to <b>Life</b><br>Second"},' \

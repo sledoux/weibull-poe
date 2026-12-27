@@ -411,8 +411,8 @@ class Planner:
         return out
 
     def lords(self):
-        """Abyss lords with a wanted modifier, where their omens work."""
-        if not self.info["weapon"] and self.info["type"] not in (*CASTER, "Ring", "Amulet", "Belt"): return []
+        """Abyss lords with a wanted modifier, where their omens work: weapons and jewellery, which leaves out belts."""
+        if not self.info["weapon"] and self.info["type"] not in (*CASTER, "Ring", "Amulet"): return []
         return [t for t in LORDS if any(t in m.tags for m in self.good)]
 
     def almost(self, i, full):
